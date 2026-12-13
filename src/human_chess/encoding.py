@@ -62,9 +62,9 @@ def _orient_square(sq: int, turn: chess.Color) -> int:
     return sq if turn == chess.WHITE else (sq ^ 56)
 
 
-def board_to_planes(board: chess.Board) -> np.ndarray:
-    """Encode a chess.Board into an (18, 8, 8) float32 tensor from side-to-move perspective."""
-    planes = np.zeros((18, 8, 8), dtype=np.float32)
+def board_to_planes(board: chess.Board, last_move: chess.Move | None = None) -> np.ndarray:
+    """Encode a chess.Board into a (20, 8, 8) float32 tensor from side-to-move perspective."""
+    planes = np.zeros((20, 8, 8), dtype=np.float32)
     us = board.turn
     them = not us
 
@@ -93,26 +93,41 @@ def board_to_planes(board: chess.Board) -> np.ndarray:
         planes[16, r, c] = 1.0
 
     planes[17].fill(min(board.halfmove_clock, 100) / 100.0)
+
+    prev = last_move if last_move is not None else (board.peek() if board.move_stack else None)
+    if prev is not None:
+        from_osq = _orient_square(prev.from_square, us)
+        to_osq = _orient_square(prev.to_square, us)
+        fr, fc = divmod(from_osq, 8)
+        tr, tc = divmod(to_osq, 8)
+        planes[18, fr, fc] = 1.0
+        planes[19, tr, tc] = 1.0
+
     return planes
 
 
-def planes_to_bitboards(planes_17: np.ndarray, halfmove_clock: int = 0) -> np.ndarray:
-    """Pack 17 binary (8, 8) planes + halfmove_clock into an (18,) uint64 array."""
-    bb = np.zeros(18, dtype=np.uint64)
-    binary = (planes_17 > 0.5).astype(np.uint64)
+def planes_to_bitboards(planes: np.ndarray, halfmove_clock: int = 0) -> np.ndarray:
+    """Pack 19 binary (8, 8) planes + halfmove_clock into a (20,) uint64 array."""
+    bb = np.zeros(20, dtype=np.uint64)
+    binary = (planes > 0.5).astype(np.uint64)
     for i in range(17):
         bb[i] = np.bitwise_or.reduce((binary[i] * _BIT_MASKS).ravel())
     bb[17] = np.uint64(min(max(int(halfmove_clock), 0), 100))
+    for i in (18, 19):
+        bb[i] = np.bitwise_or.reduce((binary[i] * _BIT_MASKS).ravel())
     return bb
 
 
 def bitboards_to_planes(bitboards: np.ndarray) -> np.ndarray:
-    """Unpack an (18,) uint64 array back into an (18, 8, 8) float32 tensor."""
-    planes = np.zeros((18, 8, 8), dtype=np.float32)
+    """Unpack a (20,) uint64 array back into a (20, 8, 8) float32 tensor."""
+    planes = np.zeros((20, 8, 8), dtype=np.float32)
     for i in range(17):
         val = np.uint64(bitboards[i])
         planes[i] = ((val & _BIT_MASKS) != 0).astype(np.float32)
     planes[17].fill(float(bitboards[17]) / 100.0)
+    for i in (18, 19):
+        val = np.uint64(bitboards[i])
+        planes[i] = ((val & _BIT_MASKS) != 0).astype(np.float32)
     return planes
 
 

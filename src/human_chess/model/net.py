@@ -53,7 +53,7 @@ class HumanChessNet(nn.Module):
         channels: int = 96,
         se_ratio: int = 4,
         policy_size: int = 1858,
-        in_planes: int = 18,
+        in_planes: int = 20,
     ) -> None:
         super().__init__()
         self.config = {

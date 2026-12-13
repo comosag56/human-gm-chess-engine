@@ -53,6 +53,7 @@ def main() -> None:
     p_train.add_argument("--out", type=Path, default=settings.checkpoints_dir)
     p_train.add_argument("--epochs", type=int, default=5)
     p_train.add_argument("--batch-size", type=int, default=256)
+    p_train.add_argument("--lr", type=float, default=1e-3)
     p_train.add_argument("--resume", type=Path, default=None)
 
     p_bench = sub.add_parser("benchmark", help="Evaluate GM move-matching accuracy")
@@ -76,7 +77,16 @@ def main() -> None:
     elif args.command == "ingest":
         print(build_shards(args.pgns, args.out, min_elo=args.min_elo, max_positions=args.max_positions))
     elif args.command == "train":
-        print(train_pipeline(args.shards, args.out, epochs=args.epochs, batch_size=args.batch_size, resume_from=args.resume))
+        print(
+            train_pipeline(
+                args.shards,
+                args.out,
+                epochs=args.epochs,
+                batch_size=args.batch_size,
+                lr=args.lr,
+                resume_from=args.resume,
+            )
+        )
     elif args.command == "benchmark":
         engine = _load_engine(args.checkpoint, None)
         print(run_benchmark(engine, args.shards, max_positions=args.max_positions))

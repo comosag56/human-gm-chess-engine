@@ -51,6 +51,6 @@ def test_game_level_split_no_leakage(tmp_path: Path):
 
     ds = ShardedChessDataset(out_dir / "train", shuffle=False)
     sample_x, sample_y, sample_wdl = next(iter(ds))
-    assert sample_x.shape == (18, 8, 8) and sample_x.dtype == torch.float32
+    assert sample_x.shape == (20, 8, 8) and sample_x.dtype == torch.float32
     assert 0 <= int(sample_y) < 1858
     assert int(sample_wdl) in (0, 1, 2)

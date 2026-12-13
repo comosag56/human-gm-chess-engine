@@ -18,11 +18,31 @@ def test_white_and_black_perspective_roundtrip():
     ]:
         board = chess.Board(fen)
         planes = board_to_planes(board)
-        assert planes.shape == (18, 8, 8)
-        bb = planes_to_bitboards(planes[:17], halfmove_clock=board.halfmove_clock)
-        assert bb.shape == (18,) and bb.dtype == np.uint64
+        assert planes.shape == (20, 8, 8)
+        assert np.all(planes[18:] == 0.0)
+        bb = planes_to_bitboards(planes, halfmove_clock=board.halfmove_clock)
+        assert bb.shape == (20,) and bb.dtype == np.uint64
         restored = bitboards_to_planes(bb)
         assert np.allclose(planes, restored)
+
+
+def test_last_move_planes_white_and_black():
+    board = chess.Board()
+    e2e4 = chess.Move.from_uci("e2e4")
+    board.push(e2e4)  # Now Black to move; last move was e2->e4
+    planes_b = board_to_planes(board)
+    # In Black's flipped perspective, rank 1 (e2) -> row 6, file 4; rank 3 (e4) -> row 4, file 4
+    assert planes_b[18, 6, 4] == 1.0 and planes_b[18].sum() == 1.0
+    assert planes_b[19, 4, 4] == 1.0 and planes_b[19].sum() == 1.0
+
+    e7e5 = chess.Move.from_uci("e7e5")
+    board.push(e7e5)  # Now White to move; last move was e7->e5
+    planes_w = board_to_planes(board)
+    assert planes_w[18, 6, 4] == 1.0 and planes_w[18].sum() == 1.0
+    assert planes_w[19, 4, 4] == 1.0 and planes_w[19].sum() == 1.0
+
+    bb = planes_to_bitboards(planes_w, halfmove_clock=board.halfmove_clock)
+    assert np.allclose(planes_w, bitboards_to_planes(bb))
 
 
 def test_black_perspective_roundtrip():

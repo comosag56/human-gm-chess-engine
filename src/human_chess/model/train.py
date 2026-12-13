@@ -18,6 +18,7 @@ def save_checkpoint(
     path: Path,
     epoch: int,
     val_acc: float = 0.0,
+    val_loss: float = float("inf"),
     optimizer: torch.optim.Optimizer | None = None,
 ) -> None:
     """Save model weights, architecture config, and training metadata."""
@@ -27,6 +28,7 @@ def save_checkpoint(
         "config": model.config,
         "epoch": epoch,
         "val_acc": val_acc,
+        "val_loss": val_loss,
     }
     if optimizer is not None:
         payload["optimizer_state"] = optimizer.state_dict()
@@ -40,7 +42,11 @@ def load_checkpoint(path: Path, device: str = "cpu") -> tuple[HumanChessNet, dic
     model = HumanChessNet(**cfg)
     model.load_state_dict(ckpt["model_state"])
     model.to(device)
-    meta = {"epoch": ckpt.get("epoch", 0), "val_acc": ckpt.get("val_acc", 0.0)}
+    meta = {
+        "epoch": ckpt.get("epoch", 0),
+        "val_acc": ckpt.get("val_acc", 0.0),
+        "val_loss": ckpt.get("val_loss", float("inf")),
+    }
     return model, meta
 
 
@@ -82,9 +88,13 @@ def train_pipeline(
     use_amp = dev.startswith("cuda")
 
     start_epoch = 0
+    best_acc = -1.0
+    best_loss = float("inf")
     if resume_from is not None:
         model, meta = load_checkpoint(resume_from, device=dev)
         start_epoch = int(meta["epoch"])
+        best_acc = float(meta.get("val_acc", -1.0))
+        best_loss = float(meta.get("val_loss", float("inf")))
     else:
         model = HumanChessNet().to(dev)
 
@@ -95,8 +105,8 @@ def train_pipeline(
 
     val_dir = shard_dir / "val"
     has_val = val_dir.exists() and any(val_dir.glob("shard_*.npz"))
-    best_acc = -1.0
-    best_path = out_dir / "best.pt"
+    best_acc_path = out_dir / "best_acc.pt"
+    best_loss_path = out_dir / "best_loss.pt"
 
     for epoch in range(start_epoch + 1, start_epoch + epochs + 1):
         model.train()
@@ -126,9 +136,12 @@ def train_pipeline(
 
         print(f"Epoch {epoch}: val_loss={val_loss:.4f}, val_acc={val_acc:.4f}", flush=True)
         ckpt_path = out_dir / f"epoch_{epoch:03d}.pt"
-        save_checkpoint(model, ckpt_path, epoch=epoch, val_acc=val_acc, optimizer=optimizer)
-        if val_acc >= best_acc:
+        save_checkpoint(model, ckpt_path, epoch=epoch, val_acc=val_acc, val_loss=val_loss, optimizer=optimizer)
+        if val_acc > best_acc or not best_acc_path.exists():
             best_acc = val_acc
-            save_checkpoint(model, best_path, epoch=epoch, val_acc=val_acc, optimizer=optimizer)
+            save_checkpoint(model, best_acc_path, epoch=epoch, val_acc=val_acc, val_loss=val_loss, optimizer=optimizer)
+        if val_loss < best_loss or not best_loss_path.exists():
+            best_loss = val_loss
+            save_checkpoint(model, best_loss_path, epoch=epoch, val_acc=val_acc, val_loss=val_loss, optimizer=optimizer)
 
-    return best_path
+    return best_acc_path
