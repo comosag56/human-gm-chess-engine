@@ -118,12 +118,13 @@ def train_pipeline(
 
         scheduler.step()
 
-        val_acc = 0.0
+        val_loss, val_acc = (0.0, 0.0)
         if has_val:
             val_ds = ShardedChessDataset(val_dir, shuffle=False)
             val_loader = DataLoader(val_ds, batch_size=batch_size, pin_memory=use_amp)
-            _, val_acc = evaluate(model, val_loader, dev)
+            val_loss, val_acc = evaluate(model, val_loader, dev)
 
+        print(f"Epoch {epoch}: val_loss={val_loss:.4f}, val_acc={val_acc:.4f}", flush=True)
         ckpt_path = out_dir / f"epoch_{epoch:03d}.pt"
         save_checkpoint(model, ckpt_path, epoch=epoch, val_acc=val_acc, optimizer=optimizer)
         if val_acc >= best_acc:
