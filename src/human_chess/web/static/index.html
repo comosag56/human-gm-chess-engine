@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Human-GM Chess Engine</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div>
+        <h1>Human-GM Chess</h1>
+        <p class="subtitle">Top-GM neural policy + optional Stockfish blunder guardrail</p>
+      </div>
+      <div class="controls-row">
+        <label class="toggle">
+          <input type="checkbox" id="guardrailToggle" />
+          <span>Blunder Guardrail (&gt;2.0p)</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="playModeToggle" checked />
+          <span>Play vs Engine</span>
+        </label>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="board-panel">
+        <div class="board-wrap">
+          <div id="board" class="board" aria-label="Chessboard"></div>
+          <svg id="arrowLayer" class="arrow-layer" viewBox="0 0 800 800" aria-hidden="true"></svg>
+        </div>
+        <div class="board-actions">
+          <button id="resetBtn" type="button">Reset</button>
+          <button id="flipBtn" type="button">Flip Board</button>
+          <button id="analyzeBtn" type="button">Analyze Position</button>
+        </div>
+        <div class="fen-bar">
+          <input id="fenInput" type="text" aria-label="FEN position" placeholder="Paste FEN…" />
+          <button id="loadFenBtn" type="button">Load FEN</button>
+        </div>
+      </section>
+
+      <aside class="info-panel">
+        <div class="card">
+          <h2>Top-3 Human GM Moves</h2>
+          <div id="topMoves" class="moves-list">
+            <p class="muted">Click Analyze or make a move.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Stockfish Comparison</h2>
+          <div id="sfCompare" class="sf-box">
+            <p class="muted">Configure Stockfish path to compare.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Position WDL Estimate</h2>
+          <div id="wdlBar" class="wdl-bar">
+            <div class="wdl-w" style="width: 33%"></div>
+            <div class="wdl-d" style="width: 34%"></div>
+            <div class="wdl-l" style="width: 33%"></div>
+          </div>
+          <div id="wdlLabels" class="wdl-labels">W: — | D: — | L: —</div>
+        </div>
+      </aside>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
