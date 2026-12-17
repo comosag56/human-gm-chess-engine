@@ -13,8 +13,8 @@ class Settings:
     checkpoint_path: Path | None = None
     stockfish_path: Path | None = None
 
-    num_res_blocks: int = 8
-    num_channels: int = 96
+    num_res_blocks: int = 12
+    num_channels: int = 128
     se_ratio: int = 4
     policy_size: int = 1858
 

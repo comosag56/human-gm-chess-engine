@@ -20,8 +20,8 @@ def run_benchmark(
     batch_size: int = 256,
 ) -> dict[str, float]:
     """Evaluate Top-1 and Top-3 GM move-matching accuracy on a sharded test set."""
-    ds = ShardedChessDataset(test_shard_dir, shuffle=False)
-    loader = DataLoader(ds, batch_size=batch_size)
+    ds = ShardedChessDataset(test_shard_dir, shuffle=False, batch_size=batch_size)
+    loader = DataLoader(ds, batch_size=None)
 
     top1_hits = 0
     top3_hits = 0

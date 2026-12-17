@@ -110,8 +110,10 @@ def train_pipeline(
 
     for epoch in range(start_epoch + 1, start_epoch + epochs + 1):
         model.train()
-        train_ds = ShardedChessDataset(shard_dir / "train", shuffle=True, seed=42 + epoch)
-        train_loader = DataLoader(train_ds, batch_size=batch_size, pin_memory=use_amp)
+        train_ds = ShardedChessDataset(
+            shard_dir / "train", shuffle=True, seed=42 + epoch, batch_size=batch_size
+        )
+        train_loader = DataLoader(train_ds, batch_size=None, pin_memory=use_amp)
 
         for x, y_move, y_wdl in train_loader:
             x = x.to(dev, non_blocking=True)
@@ -130,8 +132,8 @@ def train_pipeline(
 
         val_loss, val_acc = (0.0, 0.0)
         if has_val:
-            val_ds = ShardedChessDataset(val_dir, shuffle=False)
-            val_loader = DataLoader(val_ds, batch_size=batch_size, pin_memory=use_amp)
+            val_ds = ShardedChessDataset(val_dir, shuffle=False, batch_size=batch_size)
+            val_loader = DataLoader(val_ds, batch_size=None, pin_memory=use_amp)
             val_loss, val_acc = evaluate(model, val_loader, dev)
 
         print(f"Epoch {epoch}: val_loss={val_loss:.4f}, val_acc={val_acc:.4f}", flush=True)

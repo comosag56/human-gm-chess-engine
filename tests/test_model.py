@@ -8,7 +8,7 @@ from human_chess.model.train import load_checkpoint, save_checkpoint, train_pipe
 
 
 def test_model_forward_shapes():
-    net = HumanChessNet(num_blocks=8, channels=96, se_ratio=4, policy_size=1858)
+    net = HumanChessNet(num_blocks=12, channels=128, se_ratio=4, policy_size=1858)
     x = torch.randn(4, 20, 8, 8)
     policy, wdl = net(x)
     assert policy.shape == (4, 1858)

@@ -1,6 +1,7 @@
 import chess
 import numpy as np
 from human_chess.encoding import (
+    bitboards_batch_to_planes,
     bitboards_to_planes,
     board_to_planes,
     legal_move_mask,
@@ -43,6 +44,10 @@ def test_last_move_planes_white_and_black():
 
     bb = planes_to_bitboards(planes_w, halfmove_clock=board.halfmove_clock)
     assert np.allclose(planes_w, bitboards_to_planes(bb))
+    batch_planes = bitboards_batch_to_planes(np.stack([bb, bb]))
+    assert batch_planes.shape == (2, 20, 8, 8)
+    assert np.allclose(batch_planes[0], planes_w)
+    assert np.allclose(batch_planes[1], planes_w)
 
 
 def test_black_perspective_roundtrip():

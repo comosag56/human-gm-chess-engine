@@ -131,6 +131,17 @@ def bitboards_to_planes(bitboards: np.ndarray) -> np.ndarray:
     return planes
 
 
+def bitboards_batch_to_planes(bitboards: np.ndarray) -> np.ndarray:
+    """Vectorized unpack of (N, 20) uint64 bitboards into (N, 20, 8, 8) float32."""
+    n = bitboards.shape[0]
+    planes = np.zeros((n, 20, 8, 8), dtype=np.float32)
+    masks = _BIT_MASKS[None, :, :]
+    for i in (*range(17), 18, 19):
+        planes[:, i] = (bitboards[:, i, None, None] & masks) != 0
+    planes[:, 17] = (bitboards[:, 17].astype(np.float32) / 100.0)[:, None, None]
+    return planes
+
+
 def move_to_policy_index(move: chess.Move, turn: chess.Color) -> int:
     """Map a chess.Move to its 0..1857 policy index in side-to-move perspective."""
     from_sq = _orient_square(move.from_square, turn)

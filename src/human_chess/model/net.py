@@ -49,8 +49,8 @@ class HumanChessNet(nn.Module):
 
     def __init__(
         self,
-        num_blocks: int = 8,
-        channels: int = 96,
+        num_blocks: int = 12,
+        channels: int = 128,
         se_ratio: int = 4,
         policy_size: int = 1858,
         in_planes: int = 20,
