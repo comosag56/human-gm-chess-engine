@@ -8,3 +8,4 @@ checkpoints/
 *.npz
 *.pgn
 *.zst
+kaggle_upload.zip
