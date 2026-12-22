@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,23 +17,28 @@ from human_chess.model.net import HumanChessNet
 
 
 class ModelEMA:
-    """Exponential Moving Average of model weights for better generalization at zero inference cost."""
+    """Exponential Moving Average of model weights using fused _foreach ops."""
 
     def __init__(self, model: nn.Module, decay: float = 0.999) -> None:
         self.decay = decay
         self.ema = copy.deepcopy(model).eval()
         for param in self.ema.parameters():
             param.requires_grad_(False)
+        self._ema_params = [p for p in self.ema.parameters() if p.dtype.is_floating_point]
+        self._model_params = [p for p in model.parameters() if p.dtype.is_floating_point]
+        self._ema_buffers = list(self.ema.buffers())
+        self._model_buffers = list(model.buffers())
 
     @torch.no_grad()
-    def update(self, model: nn.Module) -> None:
-        d = self.decay
-        msd = model.state_dict()
-        for k, v in self.ema.state_dict().items():
-            if v.dtype.is_floating_point:
-                v.mul_(d).add_(msd[k].detach(), alpha=1.0 - d)
+    def update(self, model: nn.Module, decay: float | None = None) -> None:
+        d = self.decay if decay is None else decay
+        if self._ema_params:
+            torch._foreach_lerp_(self._ema_params, [p.detach() for p in self._model_params], 1.0 - d)
+        for eb, mb in zip(self._ema_buffers, self._model_buffers):
+            if eb.dtype.is_floating_point and eb.numel() > 0:
+                eb.mul_(d).add_(mb.detach(), alpha=1.0 - d)
             else:
-                v.copy_(msd[k])
+                eb.copy_(mb)
 
     def state_dict(self) -> dict[str, Any]:
         return self.ema.state_dict()
@@ -137,16 +143,31 @@ def _to_planes(x: torch.Tensor, device: str, raw_bitboards: bool) -> torch.Tenso
     return unpack_bitboards_torch(x) if raw_bitboards else x
 
 
+def _select_amp_dtype(use_amp: bool) -> torch.dtype:
+    """Pick native bfloat16 only on SM 8.0+ GPUs; otherwise use fast native float16."""
+    if not use_amp:
+        return torch.float32
+    has_native_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+    return torch.bfloat16 if has_native_bf16 else torch.float16
+
+
 def evaluate(
     model: nn.Module,
     loader: DataLoader,
     device: str,
     value_loss_weight: float = 0.15,
     raw_bitboards: bool = False,
+    use_amp: bool | None = None,
+    amp_dtype: torch.dtype | None = None,
 ) -> tuple[float, float]:
     """Return (avg_loss, top1_accuracy) on a validation DataLoader."""
     model.eval()
     ce = nn.CrossEntropyLoss()
+    if use_amp is None:
+        use_amp = device.startswith("cuda")
+    if amp_dtype is None:
+        amp_dtype = _select_amp_dtype(use_amp)
+
     total_loss = 0.0
     correct = 0
     total = 0
@@ -156,8 +177,9 @@ def evaluate(
             x = _to_planes(x, device, raw_bitboards)
             y_move = y_move.to(device, non_blocking=True)
             y_wdl = y_wdl.to(device, non_blocking=True)
-            p_logits, v_logits = model(x)
-            loss = ce(p_logits, y_move) + value_loss_weight * ce(v_logits, y_wdl)
+            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_amp):
+                p_logits, v_logits = model(x)
+                loss = ce(p_logits, y_move) + value_loss_weight * ce(v_logits, y_wdl)
             total_loss += float(loss.item()) * x.size(0)
             correct += int((p_logits.argmax(dim=1) == y_move).sum().item())
             total += x.size(0)
@@ -200,15 +222,21 @@ def train_pipeline(
     grad_clip: float = 1.0,
     warmup_epochs: int = 0,
     ema_decay: float = 0.999,
+    ema_update_every: int = 1,
     num_workers: int = 0,
     raw_bitboards: bool = True,
     reset_optimizer: bool = False,
+    reset_scheduler: bool = False,
+    log_every: int = 5000,
 ) -> Path:
-    """Train HumanChessNet on sharded datasets using AMP, EMA, warmup+cosine LR, and GPU unpacking."""
+    """Train HumanChessNet on sharded datasets using native AMP, fast EMA, warmup+cosine LR, and GPU unpacking."""
     dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
     use_amp = dev.startswith("cuda")
-    amp_dtype = torch.bfloat16 if (use_amp and torch.cuda.is_bf16_supported()) else torch.float16
+    amp_dtype = _select_amp_dtype(use_amp)
     use_scaler = use_amp and amp_dtype == torch.float16
+    if use_amp:
+        cap = torch.cuda.get_device_capability(0)
+        print(f"AMP: enabled, dtype={amp_dtype}, compute_cap={cap}", flush=True)
 
     start_epoch = 0
     best_acc = -1.0
@@ -229,12 +257,14 @@ def train_pipeline(
     scheduler = _make_warmup_cosine_scheduler(optimizer, total_epochs=epochs, warmup_epochs=warmup_epochs)
     scaler = torch.amp.GradScaler("cuda", enabled=use_scaler)
     ema = ModelEMA(model, decay=ema_decay) if ema_decay > 0.0 else None
+    ema_step_every = max(int(ema_update_every), 1)
+    ema_effective_decay = ema_decay ** ema_step_every
 
     if resumed is not None and not reset_optimizer:
         if resumed["optimizer_state"] is not None:
             optimizer.load_state_dict(resumed["optimizer_state"])
             print(f"Resumed optimizer state from epoch {start_epoch}.", flush=True)
-        if resumed["scheduler_state"] is not None:
+        if not reset_scheduler and resumed["scheduler_state"] is not None:
             scheduler.load_state_dict(resumed["scheduler_state"])
         if resumed["scaler_state"] is not None and use_scaler:
             scaler.load_state_dict(resumed["scaler_state"])
@@ -269,9 +299,10 @@ def train_pipeline(
         )
         train_loader = DataLoader(train_ds, **loader_kwargs)
 
+        epoch_t0 = time.perf_counter()
         running_loss = 0.0
         seen = 0
-        for x, y_move, y_wdl in train_loader:
+        for step, (x, y_move, y_wdl) in enumerate(train_loader, start=1):
             x = _to_planes(x, dev, raw_bitboards)
             y_move = y_move.to(dev, non_blocking=True)
             y_wdl = y_wdl.to(dev, non_blocking=True)
@@ -294,11 +325,23 @@ def train_pipeline(
                     torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
                 optimizer.step()
 
-            if ema is not None:
-                ema.update(model)
+            if ema is not None and (step % ema_step_every == 0):
+                ema.update(model, decay=ema_effective_decay)
 
-            running_loss += float(loss.item()) * x.size(0)
-            seen += x.size(0)
+            bs = x.size(0)
+            running_loss += float(loss.item()) * bs
+            seen += bs
+            if log_every > 0 and step % log_every == 0:
+                elapsed = time.perf_counter() - epoch_t0
+                rate = seen / max(elapsed, 1e-6)
+                print(
+                    f"  Epoch {epoch} step {step}: loss={running_loss / seen:.4f}, "
+                    f"seen={seen:,}, {rate:,.0f} pos/s, elapsed={elapsed / 60:.1f}m",
+                    flush=True,
+                )
+
+        if ema is not None:
+            ema.update(model, decay=ema_decay)
 
         scheduler.step()
         train_loss = running_loss / seen if seen > 0 else 0.0
@@ -319,12 +362,15 @@ def train_pipeline(
                 dev,
                 value_loss_weight=value_loss_weight,
                 raw_bitboards=raw_bitboards,
+                use_amp=use_amp,
+                amp_dtype=amp_dtype,
             )
 
+        elapsed_min = (time.perf_counter() - epoch_t0) / 60.0
         current_lr = optimizer.param_groups[0]["lr"]
         print(
             f"Epoch {epoch}: train_loss={train_loss:.4f}, val_loss={val_loss:.4f}, "
-            f"val_acc={val_acc:.4f}, lr={current_lr:.2e}",
+            f"val_acc={val_acc:.4f}, lr={current_lr:.2e}, time={elapsed_min:.1f}m",
             flush=True,
         )
 

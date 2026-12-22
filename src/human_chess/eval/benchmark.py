@@ -27,6 +27,13 @@ def run_benchmark(
     top3_hits = 0
     total = 0
 
+    use_amp = str(engine.device).startswith("cuda")
+    amp_dtype = (
+        torch.bfloat16
+        if (use_amp and torch.cuda.is_bf16_supported(including_emulation=False))
+        else torch.float16
+    )
+
     engine.model.eval()
     with torch.no_grad():
         for x, y_move, _ in loader:
@@ -39,8 +46,9 @@ def run_benchmark(
 
             x = x.to(engine.device)
             y_move = y_move.to(engine.device)
-            p_logits, _ = engine.model(x)
-            probs = F.softmax(p_logits, dim=1)
+            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_amp):
+                p_logits, _ = engine.model(x)
+            probs = F.softmax(p_logits.float(), dim=1)
             top3 = probs.topk(3, dim=1).indices
 
             top1_hits += int((top3[:, 0] == y_move).sum().item())
