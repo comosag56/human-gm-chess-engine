@@ -4,6 +4,7 @@
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.6%20CUDA-EE4C2C?logo=pytorch&logoColor=white)
 ![Top-1 GM Accuracy](https://img.shields.io/badge/Top--1%20GM%20Accuracy-52.33%25-2e9e6b)
 ![Top-3 GM Accuracy](https://img.shields.io/badge/Top--3%20GM%20Accuracy-81.73%25-4a90d9)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
 A neural chess engine trained on **20.3 million positions from 2550+ FIDE OTB Grandmaster games** to play the **most humanly best move**—not just 15-ply computer-only Stockfish tactics.
 
@@ -164,3 +165,7 @@ python -m human_chess.cli benchmark --checkpoint checkpoints/best_acc.pt --max-p
 
 - **Training games:** [LumbrasGigaBase](https://lumbrasgigabase.com/) OTB Elite (`ELO > 2400`)
 - **Opening taxonomy:** [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (ECO `A00–E99` TSVs)
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
