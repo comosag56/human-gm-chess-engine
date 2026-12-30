@@ -321,6 +321,8 @@
     $("analysisPanel").hidden = isPlay;
     $("fenQuickBar").hidden = isPlay;
     $("reviewBtn").hidden = isPlay;
+    $("subtabImport").hidden = isPlay;
+    $("openNewGameBtn").hidden = isPlay && !state.gameEnded;
     $("navGroup").hidden = isPlay;
     $("btnResign").hidden = !(isPlay && !state.gameEnded);
 
@@ -348,7 +350,7 @@
       label.textContent = "Match finished";
     } else if (state.busy) {
       dot.className = "turn-dot waiting";
-      label.textContent = "Grandmaster is thinking…";
+      label.textContent = "Grandmaster AI is thinking…";
     } else if (mine) {
       dot.className = "turn-dot";
       label.textContent = "Your move";
@@ -369,6 +371,7 @@
     gameOverSubEl.textContent = subtitle || "";
     gameOverBannerEl.hidden = false;
     $("btnResign").hidden = true;
+    $("openNewGameBtn").hidden = false;
     updateTurnIndicator();
   }
 
@@ -1298,8 +1301,8 @@
     state.flipped = side === "black";
     state.initialFen = START_FEN;
     state.headers = side === "white"
-      ? { White: "You", Black: "Grandmaster", WhiteElo: "", BlackElo: "", Result: "*" }
-      : { White: "Grandmaster", Black: "You", WhiteElo: "", BlackElo: "", Result: "*" };
+      ? { White: "You", Black: "Grandmaster AI", WhiteElo: "", BlackElo: "", Result: "*" }
+      : { White: "Grandmaster AI", Black: "You", WhiteElo: "", BlackElo: "", Result: "*" };
     state.movesUci = [];
     state.movesSan = [];
     state.positions = [{ fen: START_FEN, grid: fenToGrid(START_FEN), lastMove: null }];
@@ -1340,8 +1343,6 @@
     newGameModal.showModal();
   });
   $("tabAnalyze").addEventListener("click", () => switchToAnalysis());
-  $("finishAnalyzeBtn").addEventListener("click", () => switchToAnalysis());
-  $("matchNewBtn").addEventListener("click", () => newGameModal.showModal());
   $("subtabMoves").addEventListener("click", () => switchSubtab("moves"));
   $("subtabImport").addEventListener("click", () => switchSubtab("import"));
 

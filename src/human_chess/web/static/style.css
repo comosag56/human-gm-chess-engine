@@ -794,6 +794,20 @@ select:hover { border-color: var(--border-strong); }
 .rank-2, .rank-3 { background: var(--line-2); }
 .rank-0 { background: var(--line-3); opacity: 0.7; }
 
+.advanced-fen {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.advanced-fen summary {
+  font-size: 0.78rem;
+  color: var(--muted);
+  cursor: pointer;
+  margin-bottom: 8px;
+  user-select: none;
+}
+.advanced-fen summary:hover { color: var(--text); }
+
 .fen-quick { display: flex; gap: 8px; }
 .fen-quick[hidden] { display: none; }
 input[type="text"], textarea {

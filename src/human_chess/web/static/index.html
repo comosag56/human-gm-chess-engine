@@ -170,13 +170,9 @@
             <span class="turn-dot" id="turnDot" aria-hidden="true"></span>
             <span id="turnLabel">Your turn</span>
           </div>
-          <span class="match-mode-tag" id="matchStyleTag">Grandmaster</span>
+          <span class="match-mode-tag" id="matchStyleTag">Grandmaster AI</span>
         </div>
-        <p class="match-hint">Hints and evaluations are hidden during play so you can test yourself fairly. Finish the game to unlock full analysis.</p>
-        <div class="match-quick-actions">
-          <button type="button" id="finishAnalyzeBtn" class="secondary-btn">Switch to analysis</button>
-          <button type="button" id="matchNewBtn" class="primary-btn">New game</button>
-        </div>
+        <p class="match-hint">Live match against Grandmaster AI. Analysis unlocks automatically when the game ends.</p>
       </section>
 
       <!-- Top 3 Candidate Lines (shown ONLY in Analyze mode!) -->
@@ -223,10 +219,6 @@
           <div class="moves-scroll" id="movesList">
             <p class="empty-hint">Make a move or import a PGN to track the game.</p>
           </div>
-          <div class="fen-quick" id="fenQuickBar">
-            <input type="text" id="fenInput" name="fen" autocomplete="off" spellcheck="false" aria-label="FEN string" placeholder="Paste FEN…" />
-            <button type="button" id="loadFenBtn" class="secondary-btn">Load</button>
-          </div>
         </div>
 
         <!-- Import PGN Tab -->
@@ -245,6 +237,14 @@
           </div>
 
           <div id="gamePicker" class="game-picker" hidden></div>
+
+          <details class="advanced-fen">
+            <summary>Load position code (FEN)</summary>
+            <div class="fen-quick" id="fenQuickBar">
+              <input type="text" id="fenInput" name="fen" autocomplete="off" spellcheck="false" aria-label="FEN string" placeholder="Paste position code…" />
+              <button type="button" id="loadFenBtn" class="secondary-btn">Load</button>
+            </div>
+          </details>
         </div>
       </section>
     </aside>
@@ -254,7 +254,7 @@
   <dialog id="newGameModal" class="modal" aria-labelledby="newGameTitle">
     <form method="dialog" class="modal-card" id="newGameForm">
       <div class="modal-head">
-        <h2 id="newGameTitle">Start a match</h2>
+        <h2 id="newGameTitle">Play Grandmaster AI</h2>
         <button type="button" class="icon-btn" id="closeModalBtn" aria-label="Close dialog">×</button>
       </div>
 
