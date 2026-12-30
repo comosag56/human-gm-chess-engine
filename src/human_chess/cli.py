@@ -5,8 +5,6 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-import uvicorn
-
 from human_chess.config import get_settings
 from human_chess.data.ingest import build_shards, fetch_pgn_archive
 from human_chess.engine.predictor import HumanChessEngine
@@ -14,7 +12,6 @@ from human_chess.eval.benchmark import run_benchmark
 from human_chess.model.net import HumanChessNet
 from human_chess.model.train import load_checkpoint, train_pipeline
 from human_chess.uci import run_uci_loop
-from human_chess.web.server import create_app
 
 
 def _load_engine(checkpoint: Path | None, stockfish: Path | None) -> HumanChessEngine:
@@ -94,6 +91,9 @@ def main() -> None:
     elif args.command == "uci":
         run_uci_loop(_load_engine(args.checkpoint, args.stockfish))
     elif args.command == "serve":
+        import uvicorn
+        from human_chess.web.server import create_app
+
         app = create_app(_load_engine(args.checkpoint, args.stockfish))
         uvicorn.run(app, host=args.host, port=args.port)
 

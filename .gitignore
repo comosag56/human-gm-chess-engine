@@ -1,12 +1,29 @@
+# Python & virtual environments
 .venv/
 __pycache__/
 *.pyc
+*.pyo
 .pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Datasets, shards, binaries & checkpoints
 /data/
 checkpoints/
+bin/
 *.pt
+*.pth
 *.npz
 *.pgn
 *.zst
-kaggle_upload.zip
-src_update.zip
+*.zip
+
+# Excluded local web UI (bot-only repository)
+src/human_chess/web/
+tests/test_web.py
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+.env
