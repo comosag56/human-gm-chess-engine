@@ -36,6 +36,8 @@ def test_index_and_analyze():
     assert data["last_move"] == "e7e5"
     assert len(data["top_moves"][0]["pv_san"]) == 4
     assert 0.0 <= data["white_score"] <= 1.0
+    assert data["opening"] is not None
+    assert "King's Pawn" in data["opening"]["name"] or data["opening"]["eco"].startswith("C")
 
 
 def test_play_weighted_mode():
@@ -48,6 +50,7 @@ def test_play_weighted_mode():
             "move_uci": "e2e4",
             "sample_mode": "weighted",
             "line_depth": 3,
+            "mcts_sims": 8,
         },
     )
     assert r.status_code == 200

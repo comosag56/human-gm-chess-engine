@@ -31,6 +31,7 @@ class MovePrediction:
     pv_uci: list[str] = field(default_factory=list)
     pv_san: list[str] = field(default_factory=list)
     white_score: float | None = None
+    visits: int | None = None
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class EngineResult:
     guardrail_triggered: bool
     stockfish_best: str | None
     stockfish_cp: int | None
+    mcts_sims: int = 0
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -180,8 +182,9 @@ class HumanChessEngine:
         guardrail: bool = False,
         line_depth: int = 0,
         sample_mode: str = "top1",
+        mcts_sims: int = 0,
     ) -> EngineResult:
-        """Analyze a board and return top-K human GM moves (with optional PV rollouts)."""
+        """Analyze a board and return top-K human GM moves (with optional MCTS & PV rollouts)."""
         if board.is_game_over():
             raise ValueError("Cannot analyze a game-over position.")
 
@@ -190,35 +193,58 @@ class HumanChessEngine:
         wdl_probs = wdl_batch[0].cpu().tolist()
 
         k = min(top_k, board.legal_moves.count())
-        top_probs, top_indices = torch.topk(probs, k=k)
+        visits_map: dict[str, int] = {}
+        white_score_override: dict[str, float] = {}
+        mcts_selected_uci: str | None = None
 
-        candidate_moves: list[chess.Move] = []
-        base_probs = top_probs.cpu().tolist()
-        for idx in top_indices.cpu().tolist():
-            candidate_moves.append(policy_index_to_move(idx, board))
+        if mcts_sims > 0:
+            from human_chess.engine.mcts import run_mcts
+
+            mcts_res = run_mcts(
+                forward_fn=self._forward_batch,
+                root_board=board,
+                simulations=mcts_sims,
+                root_priors_hint=(probs, wdl_probs),
+            )
+            mcts_selected_uci = mcts_res.selected_move.uci()
+            candidate_moves = [row[0] for row in mcts_res.move_stats[:k]]
+            total_visits = max(sum(row[1] for row in mcts_res.move_stats), 1)
+            base_probs = [row[1] / total_visits for row in mcts_res.move_stats[:k]]
+            for m_item, visits, w_q, _ in mcts_res.move_stats:
+                visits_map[m_item.uci()] = visits
+                white_score_override[m_item.uci()] = w_q
+        else:
+            top_probs, top_indices = torch.topk(probs, k=k)
+            candidate_moves = [policy_index_to_move(idx, board) for idx in top_indices.cpu().tolist()]
+            base_probs = top_probs.cpu().tolist()
 
         if line_depth > 0:
             pv_uci_list, pv_san_list, white_scores = self._rollout_lines(board, candidate_moves, line_depth)
         else:
             pv_uci_list = [[m.uci()] for m in candidate_moves]
             pv_san_list = [[board.san(m)] for m in candidate_moves]
-            white_scores = [None] * k
+            white_scores = [white_score_override.get(m.uci()) for m in candidate_moves]
 
-        top_predictions: list[MovePrediction] = [
-            MovePrediction(
-                move_uci=m.uci(),
-                move_san=board.san(m),
-                probability=float(p),
-                pv_uci=pv_u,
-                pv_san=pv_s,
-                white_score=(round(float(ws), 4) if ws is not None else None),
+        top_predictions: list[MovePrediction] = []
+        for m, p, pv_u, pv_s, ws in zip(candidate_moves, base_probs, pv_uci_list, pv_san_list, white_scores):
+            final_ws = white_score_override.get(m.uci(), ws)
+            top_predictions.append(
+                MovePrediction(
+                    move_uci=m.uci(),
+                    move_san=board.san(m),
+                    probability=float(p),
+                    pv_uci=pv_u,
+                    pv_san=pv_s,
+                    white_score=(round(float(final_ws), 4) if final_ws is not None else None),
+                    visits=visits_map.get(m.uci()),
+                )
             )
-            for m, p, pv_u, pv_s, ws in zip(candidate_moves, base_probs, pv_uci_list, pv_san_list, white_scores)
-        ]
 
         if sample_mode == "weighted" and len(top_predictions) > 1:
             weights = [max(pred.probability, 1e-4) for pred in top_predictions]
             selected = random.choices(top_predictions, weights=weights, k=1)[0]
+        elif mcts_selected_uci is not None:
+            selected = next((p for p in top_predictions if p.move_uci == mcts_selected_uci), top_predictions[0])
         else:
             selected = top_predictions[0]
 
@@ -247,6 +273,7 @@ class HumanChessEngine:
             guardrail_triggered=guardrail_triggered,
             stockfish_best=sf_best,
             stockfish_cp=sf_cp,
+            mcts_sims=int(mcts_sims),
         )
 
     def review_game(self, initial_board: chess.Board, moves: list[chess.Move]) -> dict:

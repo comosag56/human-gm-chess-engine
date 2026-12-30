@@ -92,6 +92,7 @@
             <div class="board-coords" id="boardCoords" aria-hidden="true"></div>
             <div class="pieces-layer" id="piecesLayer" role="grid" aria-label="Interactive chessboard"></div>
             <svg class="arrows-layer" id="arrowsLayer" viewBox="0 0 800 800" aria-hidden="true"></svg>
+            <svg class="arrows-layer user-arrows-layer" id="userArrowsLayer" viewBox="0 0 800 800" aria-hidden="true"></svg>
 
             <div class="game-over-banner" id="gameOverBanner" hidden>
               <div class="banner-card">
@@ -153,7 +154,8 @@
         <div class="util-group">
           <button type="button" class="tool-btn" id="btnUndo" title="Take back move">Undo</button>
           <button type="button" class="tool-btn" id="btnFlip" title="Flip board (F)">Flip</button>
-          <button type="button" class="tool-btn" id="btnCopyFen" title="Copy FEN">Copy FEN</button>
+          <button type="button" class="tool-btn" id="btnSavePng" title="Save board image as PNG">Save PNG</button>
+          <button type="button" class="tool-btn" id="btnExportPgn" title="Download game as PGN">Export PGN</button>
         </div>
       </div>
 
@@ -182,12 +184,27 @@
         <div class="panel-head">
           <h2>Top 3 moves</h2>
           <div class="inline-controls">
+            <label class="switch-label" title="Think several moves ahead before ranking">
+              <input type="checkbox" id="mctsToggle" />
+              <span>Lookahead</span>
+            </label>
             <label class="switch-label" id="guardrailWrap" hidden title="Prevent major tactical blunders">
               <input type="checkbox" id="guardrailToggle" />
               <span>Safety net</span>
             </label>
             <button type="button" class="ghost-btn" id="toggleLinesBtn" aria-pressed="true" title="Show or hide arrows">Arrows</button>
           </div>
+        </div>
+
+        <div id="openingCard" class="opening-card" hidden aria-label="Detected opening">
+          <div class="opening-title-row">
+            <span id="openingEco" class="eco-pill" hidden></span>
+            <strong id="openingFamily" class="opening-family"></strong>
+            <span id="openingTransBadge" class="trans-pill" hidden>Transposition</span>
+          </div>
+          <div id="openingSub" class="opening-sub" hidden></div>
+          <div id="openingSeq" class="opening-seq" hidden></div>
+          <div id="openingBranches" class="opening-branches" hidden></div>
         </div>
 
         <div id="linesContainer" class="lines-list">
@@ -239,6 +256,14 @@
           </div>
 
           <div id="gamePicker" class="game-picker" hidden></div>
+
+          <div id="recentGamesWrap" class="recent-wrap" hidden>
+            <div class="recent-head">
+              <span>Recent games</span>
+              <button type="button" id="clearRecentBtn" class="link-btn subtle-link">Clear</button>
+            </div>
+            <div id="recentGamesList" class="game-picker"></div>
+          </div>
 
           <details class="advanced-fen">
             <summary>Load position code (FEN)</summary>

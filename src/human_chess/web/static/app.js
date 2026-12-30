@@ -4,6 +4,15 @@
   const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
   const FILES = "abcdefgh";
   const LINE_COLORS = ["#32a874", "#5098e6", "#db9a3f"];
+  const USER_COLORS = {
+    amber: { hex: "#db9a3f", cls: "hl-amber" },
+    green: { hex: "#32a874", cls: "hl-green" },
+    red: { hex: "#d95d57", cls: "hl-red" },
+    blue: { hex: "#5098e6", cls: "hl-blue" },
+  };
+  const LS_SESSION_KEY = "caissa_session_v1";
+  const LS_RECENT_KEY = "caissa_recent_games_v1";
+  const LS_PREFS_KEY = "caissa_prefs_v1";
   const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9 };
   const START_COUNTS = { p: 8, n: 2, b: 2, r: 2, q: 1 };
 
@@ -187,6 +196,10 @@
     clockBase: 0,
     clocks: { white: 0, black: 0 },
     clockTimer: null,
+    userHighlights: new Map(),
+    userArrows: [],
+    lastOpening: null,
+    mctsAnalyze: false,
   };
 
   // --- DOM Refs ---
@@ -198,6 +211,7 @@
   const boardCoordsEl = $("boardCoords");
   const piecesLayerEl = $("piecesLayer");
   const arrowsLayerEl = $("arrowsLayer");
+  const userArrowsLayerEl = $("userArrowsLayer");
   const boardFrameEl = $("boardFrame");
   const evalBarEl = $("evalBar");
   const evalFillWhiteEl = $("evalFillWhite");
@@ -208,6 +222,7 @@
   const movesListEl = $("movesList");
   const fenInputEl = $("fenInput");
   const guardrailToggleEl = $("guardrailToggle");
+  const mctsToggleEl = $("mctsToggle");
   const statusToastEl = $("statusToast");
   const reviewPanelEl = $("reviewPanel");
   const reviewSummaryEl = $("reviewSummary");
@@ -445,6 +460,8 @@
         if (sqName === state.selectedSq) cls += " selected";
         if (sqName === checkedSq) cls += " in-check";
         if (legalTargets.has(sqName)) cls += grid[r][c] ? " legal-capture" : " legal-dot";
+        const hlColor = state.userHighlights.get(sqName);
+        if (hlColor && USER_COLORS[hlColor]) cls += ` ${USER_COLORS[hlColor].cls}`;
         squareEls[idx].className = cls;
 
         const btn = hitBtns[idx];
@@ -725,6 +742,7 @@
           guardrail: guardrailToggleEl.checked,
           top_k: isPlay ? 1 : 3,
           line_depth: isPlay ? 0 : 5,
+          mcts_sims: (!isPlay && state.mctsAnalyze) ? 64 : 0,
         }),
       });
 
@@ -749,16 +767,20 @@
       state.whiteScore = data.white_score ?? 0.5;
       if (state.positions[state.ply]) state.positions[state.ply].fen = data.fen;
 
-      // In Play mode, NEVER render eval bar, arrows, or top-3 hints!
+      // In Play mode, NEVER render eval bar, arrows, opening book, or top-3 hints!
       if (!isPlay) {
         state.lastAnalysis = data;
+        state.lastOpening = data.opening || null;
+        renderOpening(state.lastOpening);
         renderEvalBar(state.whiteScore, data.stockfish_cp, data.turn);
         renderLines(data);
         renderArrows(data.top_moves || []);
       } else {
         arrowsLayerEl.innerHTML = "";
+        $("openingCard").hidden = true;
       }
       renderSquaresAndPlayers();
+      saveSession();
     } catch (err) {
       if (err.name !== "AbortError") setStatus("Unable to connect to the server.");
     }
@@ -789,6 +811,7 @@
           top_k: 3,
           line_depth: 0,
           sample_mode: state.playStyle,
+          mcts_sims: 64,
         }),
       });
       if (!res.ok) {
@@ -822,8 +845,11 @@
       renderMovesList();
 
       if (data.game_over) {
+        state.headers.Result = data.result || "*";
+        saveRecentGame();
         showGameOver(data.game_over_label || `Game over (${data.result})`, "Click Analyze game to review every move.");
       }
+      saveSession();
     } catch {
       setStatus("Could not reach server.");
     } finally {
@@ -911,11 +937,13 @@
       const scale = Math.max(0.03, Math.min(1, m.probability));
       const pvText = (m.pv_san && m.pv_san.length > 1) ? m.pv_san.join(" ") : m.move_san;
       const evalText = (m.white_score !== null && m.white_score !== undefined) ? `${Math.round(m.white_score * 100)}% W` : "";
+      const pctTitle = m.visits ? `${m.visits} lookahead visits` : `${pct}% GM match`;
 
       const card = document.createElement("button");
       card.type = "button";
       card.className = "line-card";
       card.dataset.rank = String(i + 1);
+      card.title = pctTitle;
       card.innerHTML = `
         <div class="line-top">
           <span class="line-rank">#${i + 1}</span>
@@ -1215,6 +1243,8 @@
     renderSquaresAndPlayers();
     renderMovesList();
     switchSubtab("moves");
+    saveRecentGame();
+    saveSession();
     setStatus(`Loaded ${state.headers.White} vs ${state.headers.Black}.`);
     analyzeCurrentPosition();
   }
@@ -1373,25 +1403,469 @@
     }
     resetResignBtn();
     const winner = state.playSide === "white" ? "Black" : "White";
+    state.headers.Result = state.playSide === "white" ? "0-1" : "1-0";
+    saveRecentGame();
     showGameOver(`${winner} wins`, "You resigned.");
+    saveSession();
     ChessAudio.playGameOver();
   });
+  // --- Opening Detection Card ---
+  function renderOpening(opening) {
+    const card = $("openingCard");
+    if (!opening || state.mode === "play") {
+      card.hidden = true;
+      return;
+    }
+    const ecoEl = $("openingEco");
+    const famEl = $("openingFamily");
+    const transEl = $("openingTransBadge");
+    const subEl = $("openingSub");
+    const seqEl = $("openingSeq");
+    const branchesEl = $("openingBranches");
+
+    ecoEl.textContent = opening.eco || "";
+    ecoEl.hidden = !opening.eco;
+    famEl.textContent = opening.family || opening.name || "";
+    transEl.hidden = !opening.is_transposition;
+
+    const subParts = [];
+    if (opening.variation) subParts.push(opening.variation);
+    if (opening.sub_variation) subParts.push(opening.sub_variation);
+    subEl.textContent = subParts.join(" — ");
+    subEl.hidden = subParts.length === 0;
+
+    if (opening.sequence_san && opening.sequence_san.length > 0) {
+      const numbered = [];
+      for (let i = 0; i < opening.sequence_san.length; i += 2) {
+        const pair = opening.sequence_san[i + 1]
+          ? `${i / 2 + 1}. ${opening.sequence_san[i]} ${opening.sequence_san[i + 1]}`
+          : `${i / 2 + 1}. ${opening.sequence_san[i]}`;
+        numbered.push(pair);
+      }
+      seqEl.textContent = numbered.join(" ");
+      seqEl.hidden = false;
+    } else {
+      seqEl.hidden = true;
+    }
+
+    branchesEl.innerHTML = "";
+    const conts = opening.continuations || [];
+    conts.forEach((c) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "branch-chip";
+      btn.title = `${c.eco} ${c.name}`;
+      btn.innerHTML = `<strong>${c.move_san}</strong>${c.short_name}`;
+      btn.addEventListener("click", () => commitMove(c.move_uci));
+      branchesEl.appendChild(btn);
+    });
+    branchesEl.hidden = conts.length === 0;
+    card.hidden = false;
+  }
+
+  // --- Right-Click User Arrows & Square Highlights ---
+  function colorFromModifier(e) {
+    if (e.shiftKey) return "green";
+    if (e.altKey) return "red";
+    if (e.ctrlKey || e.metaKey) return "blue";
+    return "amber";
+  }
+
+  function sqFromPointerEvent(e) {
+    const rect = boardFrameEl.getBoundingClientRect();
+    const col = Math.floor(((e.clientX - rect.left) / rect.width) * 8);
+    const row = Math.floor(((e.clientY - rect.top) / rect.height) * 8);
+    if (row < 0 || row >= 8 || col < 0 || col >= 8) return null;
+    return rcToSq(state.flipped ? 7 - row : row, state.flipped ? 7 - col : col);
+  }
+
+  function renderUserArrows() {
+    userArrowsLayerEl.innerHTML = "";
+    if (!state.userArrows.length) return;
+
+    const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+    Object.entries(USER_COLORS).forEach(([key, cfg]) => {
+      const marker = document.createElementNS("http://www.w3.org/2000/svg", "marker");
+      marker.setAttribute("id", `userHead_${key}`);
+      marker.setAttribute("markerWidth", "3.4");
+      marker.setAttribute("markerHeight", "3.4");
+      marker.setAttribute("refX", "2.1");
+      marker.setAttribute("refY", "1.7");
+      marker.setAttribute("orient", "auto");
+      const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+      poly.setAttribute("points", "0 0, 3.4 1.7, 0 3.4");
+      poly.setAttribute("fill", cfg.hex);
+      marker.appendChild(poly);
+      defs.appendChild(marker);
+    });
+    userArrowsLayerEl.appendChild(defs);
+
+    state.userArrows.forEach((a) => {
+      const cfg = USER_COLORS[a.color] || USER_COLORS.amber;
+      const from = sqCenter(a.from);
+      const to = sqCenter(a.to);
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("x1", String(from.x + ux * 16));
+      line.setAttribute("y1", String(from.y + uy * 16));
+      line.setAttribute("x2", String(to.x - ux * 26));
+      line.setAttribute("y2", String(to.y - uy * 26));
+      line.setAttribute("stroke", cfg.hex);
+      line.setAttribute("stroke-width", "14");
+      line.setAttribute("stroke-linecap", "round");
+      line.setAttribute("opacity", "0.88");
+      line.setAttribute("marker-end", `url(#userHead_${a.color})`);
+      userArrowsLayerEl.appendChild(line);
+    });
+  }
+
+  function clearUserDrawings() {
+    if (state.userArrows.length === 0 && state.userHighlights.size === 0) return;
+    state.userArrows = [];
+    state.userHighlights.clear();
+    renderUserArrows();
+    renderSquaresAndPlayers();
+  }
+
+  let rightDragStart = null;
+  boardFrameEl.addEventListener("contextmenu", (e) => e.preventDefault());
+  boardFrameEl.addEventListener("pointerdown", (e) => {
+    if (e.button === 2) {
+      e.preventDefault();
+      rightDragStart = { sq: sqFromPointerEvent(e), color: colorFromModifier(e) };
+    } else if (e.button === 0) {
+      clearUserDrawings();
+    }
+  });
+  boardFrameEl.addEventListener("pointerup", (e) => {
+    if (e.button !== 2 || !rightDragStart) return;
+    const endSq = sqFromPointerEvent(e);
+    const { sq: startSq, color } = rightDragStart;
+    rightDragStart = null;
+    if (!startSq || !endSq) return;
+
+    if (startSq === endSq) {
+      if (state.userHighlights.get(startSq) === color) state.userHighlights.delete(startSq);
+      else state.userHighlights.set(startSq, color);
+      renderSquaresAndPlayers();
+    } else {
+      const idx = state.userArrows.findIndex((a) => a.from === startSq && a.to === endSq);
+      if (idx >= 0) state.userArrows.splice(idx, 1);
+      else state.userArrows.push({ from: startSq, to: endSq, color });
+      renderUserArrows();
+    }
+  });
+
+  // --- Export PGN & Export Board PNG ---
+  function buildPgnString() {
+    const today = new Date();
+    const dateStr = `${today.getFullYear()}.${String(today.getMonth() + 1).padStart(2, "0")}.${String(today.getDate()).padStart(2, "0")}`;
+    const h = state.headers || {};
+    const eco = h.ECO || (state.lastOpening?.eco || "");
+    const opening = h.Opening || (state.lastOpening?.eco ? state.lastOpening.name : "");
+    const result = h.Result || "*";
+    const lines = [
+      `[Event "${h.Event || "Caissa Game"}"]`,
+      `[Site "${h.Site || "Caissa Studio"}"]`,
+      `[Date "${h.Date || dateStr}"]`,
+      `[White "${h.White || "White"}"]`,
+      `[Black "${h.Black || "Black"}"]`,
+      `[Result "${result}"]`,
+    ];
+    if (state.initialFen !== START_FEN) {
+      lines.push(`[SetUp "1"]`, `[FEN "${state.initialFen}"]`);
+    }
+    if (eco) lines.push(`[ECO "${eco}"]`);
+    if (opening) lines.push(`[Opening "${opening}"]`);
+
+    const moveTokens = [];
+    const startTurn = turnOf(state.initialFen);
+    let moveNum = Number(state.initialFen.split(" ")[5] || 1);
+    const revMoves = state.reviewData?.moves || [];
+    for (let i = 0; i < state.movesSan.length; i++) {
+      const isBlack = (startTurn === "b") ? (i % 2 === 0) : (i % 2 === 1);
+      if (i === 0 && isBlack) moveTokens.push(`${moveNum}...`);
+      else if (!isBlack) moveTokens.push(`${moveNum}.`);
+      moveTokens.push(state.movesSan[i]);
+      if (revMoves[i]) {
+        moveTokens.push(`{${Math.round(revMoves[i].played_prob * 100)}% GM match}`);
+      }
+      if (isBlack) moveNum++;
+    }
+    moveTokens.push(result);
+    return lines.join("\n") + "\n\n" + moveTokens.join(" ") + "\n";
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportGamePgn() {
+    const pgn = buildPgnString();
+    const w = (state.headers.White || "white").replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+    const b = (state.headers.Black || "black").replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+    downloadBlob(new Blob([pgn], { type: "application/x-chess-pgn;charset=utf-8" }), `caissa-${w}-vs-${b}.pgn`);
+    setStatus("Downloaded PGN file.");
+  }
+
+  async function exportBoardPng() {
+    const size = 1024;
+    const sqSize = size / 8;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    const styles = getComputedStyle(document.documentElement);
+    const lightCol = styles.getPropertyValue("--sq-light").trim() || "#e8dcc5";
+    const darkCol = styles.getPropertyValue("--sq-dark").trim() || "#9c7959";
+    const lastLight = styles.getPropertyValue("--sq-last-light").trim() || "#f2e19c";
+    const lastDark = styles.getPropertyValue("--sq-last-dark").trim() || "#c9a756";
+
+    const pos = currentPos();
+    const lastFrom = pos.lastMove ? pos.lastMove.slice(0, 2) : null;
+    const lastTo = pos.lastMove ? pos.lastMove.slice(2, 4) : null;
+
+    for (let vr = 0; vr < 8; vr++) {
+      for (let vc = 0; vc < 8; vc++) {
+        const r = state.flipped ? 7 - vr : vr;
+        const c = state.flipped ? 7 - vc : vc;
+        const sqName = rcToSq(r, c);
+        const isLight = (r + c) % 2 === 0;
+        const isLast = sqName === lastFrom || sqName === lastTo;
+        ctx.fillStyle = isLast ? (isLight ? lastLight : lastDark) : (isLight ? lightCol : darkCol);
+        ctx.fillRect(vc * sqSize, vr * sqSize, sqSize, sqSize);
+
+        const hl = state.userHighlights.get(sqName);
+        if (hl && USER_COLORS[hl]) {
+          ctx.fillStyle = USER_COLORS[hl].hex + "88";
+          ctx.fillRect(vc * sqSize, vr * sqSize, sqSize, sqSize);
+        }
+      }
+    }
+
+    // Coordinates
+    ctx.font = "600 18px Inter, sans-serif";
+    for (let i = 0; i < 8; i++) {
+      const rankLabel = state.flipped ? String(i + 1) : String(8 - i);
+      const fileLabel = state.flipped ? FILES[7 - i] : FILES[i];
+      ctx.fillStyle = i % 2 === 0 ? darkCol : lightCol;
+      ctx.fillText(rankLabel, 6, i * sqSize + 22);
+      ctx.fillStyle = i % 2 === 0 ? lightCol : darkCol;
+      ctx.fillText(fileLabel, (i + 1) * sqSize - 18, size - 8);
+    }
+
+    // Pieces
+    const loads = [];
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const code = pos.grid[r][c];
+        if (!code) continue;
+        const { vr, vc } = visualRC(r, c);
+        loads.push(new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            ctx.drawImage(img, vc * sqSize + sqSize * 0.04, vr * sqSize + sqSize * 0.04, sqSize * 0.92, sqSize * 0.92);
+            resolve();
+          };
+          img.onerror = resolve;
+          img.src = pieceImgSrc(code);
+        }));
+      }
+    }
+    await Promise.all(loads);
+
+    // Draw user arrows onto exported PNG
+    for (const a of state.userArrows) {
+      const cfg = USER_COLORS[a.color] || USER_COLORS.amber;
+      const from = sqCenter(a.from);
+      const to = sqCenter(a.to);
+      const scale = size / 800;
+      const x1 = from.x * scale, y1 = from.y * scale, x2 = to.x * scale, y2 = to.y * scale;
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+      ctx.strokeStyle = cfg.hex;
+      ctx.fillStyle = cfg.hex;
+      ctx.lineWidth = 18;
+      ctx.lineCap = "round";
+      ctx.globalAlpha = 0.88;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2 - Math.cos(angle) * 28, y2 - Math.sin(angle) * 28);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - Math.cos(angle - 0.5) * 38, y2 - Math.sin(angle - 0.5) * 38);
+      ctx.lineTo(x2 - Math.cos(angle + 0.5) * 38, y2 - Math.sin(angle + 0.5) * 38);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    canvas.toBlob((blob) => {
+      if (blob) {
+        downloadBlob(blob, "caissa-position.png");
+        setStatus("Saved board snapshot as PNG.");
+      }
+    }, "image/png");
+  }
+
+  // --- localStorage Persistence & Recent Games ---
+  function savePrefs() {
+    try {
+      localStorage.setItem(LS_PREFS_KEY, JSON.stringify({
+        theme: document.documentElement.dataset.boardTheme || "walnut",
+        soundMuted: state.soundMuted,
+        mctsAnalyze: state.mctsAnalyze,
+      }));
+    } catch {}
+  }
+
+  function saveSession() {
+    try {
+      localStorage.setItem(LS_SESSION_KEY, JSON.stringify({
+        mode: state.mode,
+        flipped: state.flipped,
+        initialFen: state.initialFen,
+        movesUci: state.movesUci,
+        movesSan: state.movesSan,
+        ply: state.ply,
+        headers: state.headers,
+        playSide: state.playSide,
+        playStyle: state.playStyle,
+        clockBase: state.clockBase,
+        clocks: state.clocks,
+        gameEnded: state.gameEnded,
+      }));
+    } catch {}
+  }
+
+  function loadRecentGames() {
+    try {
+      return JSON.parse(localStorage.getItem(LS_RECENT_KEY) || "[]");
+    } catch {
+      return [];
+    }
+  }
+
+  function saveRecentGame() {
+    if (!state.movesUci.length) return;
+    try {
+      const list = loadRecentGames();
+      const entry = {
+        id: Date.now(),
+        headers: { ...state.headers, ECO: state.headers.ECO || state.lastOpening?.eco || "", Opening: state.headers.Opening || state.lastOpening?.name || "" },
+        initial_fen: state.initialFen,
+        moves_uci: state.movesUci,
+        moves_san: state.movesSan,
+        ply_count: state.movesUci.length,
+        savedAt: new Date().toLocaleDateString(),
+      };
+      const deduped = list.filter((g) => !(g.initial_fen === entry.initial_fen && g.moves_uci.join(",") === entry.moves_uci.join(",")));
+      deduped.unshift(entry);
+      localStorage.setItem(LS_RECENT_KEY, JSON.stringify(deduped.slice(0, 10)));
+      renderRecentGames();
+    } catch {}
+  }
+
+  function renderRecentGames() {
+    const wrap = $("recentGamesWrap");
+    const listEl = $("recentGamesList");
+    const games = loadRecentGames();
+    if (!games.length) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+    listEl.innerHTML = "";
+    games.forEach((g) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "game-option";
+      const ecoPart = g.headers.ECO ? `[${g.headers.ECO}] ` : "";
+      b.textContent = `${ecoPart}${g.headers.White} vs ${g.headers.Black} (${g.headers.Result || "*"}) · ${g.ply_count} plies`;
+      b.addEventListener("click", () => loadParsedGame(g));
+      listEl.appendChild(b);
+    });
+  }
+
+  function restoreFromStorage() {
+    try {
+      const prefs = JSON.parse(localStorage.getItem(LS_PREFS_KEY) || "null");
+      if (prefs) {
+        if (prefs.theme) {
+          document.documentElement.dataset.boardTheme = prefs.theme;
+          $("themeSelect").value = prefs.theme;
+        }
+        if (typeof prefs.soundMuted === "boolean") {
+          state.soundMuted = prefs.soundMuted;
+          ChessAudio.setMuted(state.soundMuted);
+          $("soundBtn").setAttribute("aria-pressed", String(!state.soundMuted));
+          $("soundWave1").style.display = state.soundMuted ? "none" : "";
+          $("soundWave2").style.display = state.soundMuted ? "none" : "";
+        }
+        if (typeof prefs.mctsAnalyze === "boolean") {
+          state.mctsAnalyze = prefs.mctsAnalyze;
+          mctsToggleEl.checked = prefs.mctsAnalyze;
+        }
+      }
+
+      const sess = JSON.parse(localStorage.getItem(LS_SESSION_KEY) || "null");
+      if (sess && Array.isArray(sess.movesUci) && sess.movesUci.length > 0) {
+        state.mode = sess.mode || "analyze";
+        state.flipped = Boolean(sess.flipped);
+        state.initialFen = sess.initialFen || START_FEN;
+        state.movesUci = sess.movesUci;
+        state.movesSan = sess.movesSan || sess.movesUci;
+        state.headers = sess.headers || state.headers;
+        state.playSide = sess.playSide || "white";
+        state.playStyle = sess.playStyle || "top1";
+        state.clockBase = Number(sess.clockBase || 0);
+        state.clocks = sess.clocks || { white: state.clockBase, black: state.clockBase };
+        state.gameEnded = Boolean(sess.gameEnded);
+        state.positions = [{ fen: state.initialFen, grid: fenToGrid(state.initialFen), lastMove: null }];
+        for (const uci of state.movesUci) {
+          state.positions.push(applyUciToState(state.positions[state.positions.length - 1], uci));
+        }
+        state.ply = Math.max(0, Math.min(state.movesUci.length, Number(sess.ply ?? state.movesUci.length)));
+        setStatus("Session restored.");
+      }
+    } catch {}
+    renderRecentGames();
+  }
+
   $("btnFlip").addEventListener("click", () => {
     state.flipped = !state.flipped;
     renderCoords();
     renderPieces(false);
     renderSquaresAndPlayers();
+    renderUserArrows();
     renderClocks();
+    saveSession();
     if (state.mode === "analyze" && state.lastAnalysis) {
       renderArrows(state.lastAnalysis.top_moves || [], false);
       renderEvalBar(state.whiteScore, state.lastAnalysis.stockfish_cp, state.lastAnalysis.turn);
     }
   });
-  $("btnCopyFen").addEventListener("click", () => {
-    navigator.clipboard?.writeText(currentPos().fen).then(
-      () => setStatus("FEN copied."),
-      () => setStatus("Could not copy FEN.")
-    );
+  $("btnSavePng").addEventListener("click", exportBoardPng);
+  $("btnExportPgn").addEventListener("click", exportGamePgn);
+  mctsToggleEl.addEventListener("change", () => {
+    state.mctsAnalyze = mctsToggleEl.checked;
+    savePrefs();
+    analyzeCurrentPosition();
+  });
+  $("clearRecentBtn").addEventListener("click", () => {
+    try { localStorage.removeItem(LS_RECENT_KEY); } catch {}
+    renderRecentGames();
   });
 
   $("toggleLinesBtn").addEventListener("click", (e) => {
@@ -1415,9 +1889,11 @@
     $("soundWave1").style.display = state.soundMuted ? "none" : "";
     $("soundWave2").style.display = state.soundMuted ? "none" : "";
     e.currentTarget.title = state.soundMuted ? "Sound muted" : "Sound on";
+    savePrefs();
   });
   $("themeSelect").addEventListener("change", (e) => {
     document.documentElement.dataset.boardTheme = e.target.value;
+    savePrefs();
   });
 
   $("loadPgnBtn").addEventListener("click", () => importPgnText($("pgnTextarea").value));
@@ -1488,10 +1964,13 @@
 
   // Boot
   initBoardGrid();
+  restoreFromStorage();
   syncModeUI();
   renderCoords();
   renderPieces(false);
   renderSquaresAndPlayers();
+  renderUserArrows();
   renderMovesList();
+  if (state.mode === "play" && !state.gameEnded && state.clockBase > 0) startClock();
   analyzeCurrentPosition();
 })();

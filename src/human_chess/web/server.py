@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from human_chess.data.openings import get_opening_book
 from human_chess.engine.predictor import HumanChessEngine, wdl_to_white_score
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -31,6 +32,7 @@ class AnalyzeRequest(BaseModel):
     guardrail: bool = False
     top_k: int = Field(default=3, ge=1, le=10)
     line_depth: int = Field(default=5, ge=0, le=8)
+    mcts_sims: int = Field(default=0, ge=0, le=200)
 
 
 class PlayRequest(BaseModel):
@@ -41,6 +43,7 @@ class PlayRequest(BaseModel):
     top_k: int = Field(default=3, ge=1, le=10)
     line_depth: int = Field(default=4, ge=0, le=8)
     sample_mode: Literal["top1", "weighted"] = "top1"
+    mcts_sims: int = Field(default=64, ge=0, le=200)
 
 
 class ParsePgnRequest(BaseModel):
@@ -125,8 +128,10 @@ def create_app(engine: HumanChessEngine) -> FastAPI:
             top_k=req.top_k,
             guardrail=req.guardrail,
             line_depth=req.line_depth,
+            mcts_sims=req.mcts_sims,
         )
         last_move = board.peek().uci() if board.move_stack else None
+        opening = get_opening_book().detect(board)
         return {
             **result.to_dict(),
             "fen": board.fen(),
@@ -137,6 +142,7 @@ def create_app(engine: HumanChessEngine) -> FastAPI:
             "last_move": last_move,
             "legal_moves": [m.uci() for m in board.legal_moves],
             "stockfish_available": engine.stockfish_available,
+            "opening": opening.to_dict() if opening else None,
         }
 
     @app.post("/api/play")
@@ -176,6 +182,7 @@ def create_app(engine: HumanChessEngine) -> FastAPI:
             guardrail=req.guardrail,
             line_depth=req.line_depth,
             sample_mode=req.sample_mode,
+            mcts_sims=req.mcts_sims,
         )
         reply_move = chess.Move.from_uci(reply.selected_move)
         reply_san = board.san(reply_move)
@@ -238,6 +245,9 @@ def create_app(engine: HumanChessEngine) -> FastAPI:
                 continue
 
             headers = dict(game.headers)
+            detected = get_opening_book().detect(board)
+            eco_val = headers.get("ECO", "") or (detected.eco if detected else "")
+            open_val = headers.get("Opening", "") or (detected.name if detected and detected.eco else "")
             games.append({
                 "index": len(games),
                 "headers": {
@@ -248,8 +258,8 @@ def create_app(engine: HumanChessEngine) -> FastAPI:
                     "Event": headers.get("Event", ""),
                     "Date": headers.get("Date", ""),
                     "Result": headers.get("Result", "*"),
-                    "ECO": headers.get("ECO", ""),
-                    "Opening": headers.get("Opening", ""),
+                    "ECO": eco_val,
+                    "Opening": open_val,
                 },
                 "initial_fen": initial_fen,
                 "moves_uci": moves_uci,
