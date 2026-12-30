@@ -131,6 +131,11 @@ def create_app(engine: HumanChessEngine) -> FastAPI:
             mcts_sims=req.mcts_sims,
         )
         last_move = board.peek().uci() if board.move_stack else None
+        last_move_san: str | None = None
+        if board.move_stack:
+            prev_move = board.pop()
+            last_move_san = board.san(prev_move)
+            board.push(prev_move)
         opening = get_opening_book().detect(board)
         return {
             **result.to_dict(),
@@ -140,6 +145,7 @@ def create_app(engine: HumanChessEngine) -> FastAPI:
             "in_check": board.is_check(),
             "material_diff": _material_diff(board),
             "last_move": last_move,
+            "last_move_san": last_move_san,
             "legal_moves": [m.uci() for m in board.legal_moves],
             "stockfish_available": engine.stockfish_available,
             "opening": opening.to_dict() if opening else None,

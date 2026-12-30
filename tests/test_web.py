@@ -34,6 +34,7 @@ def test_index_and_analyze():
     assert len(data["top_moves"]) == 3
     assert "selected_move" in data
     assert data["last_move"] == "e7e5"
+    assert data["last_move_san"] == "e5"
     assert len(data["top_moves"][0]["pv_san"]) == 4
     assert 0.0 <= data["white_score"] <= 1.0
     assert data["opening"] is not None

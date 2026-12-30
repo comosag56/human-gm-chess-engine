@@ -725,12 +725,42 @@
   }
 
   // --- API Calls ---
+  let analyzeSeq = 0;
+  function showAnalysisThinking() {
+    arrowsLayerEl.innerHTML = "";
+    state.lastAnalysis = null;
+    state.hoveredLineIdx = null;
+    sfStripEl.hidden = true;
+    sfStripEl.innerHTML = "";
+    const label = state.mctsAnalyze ? "Thinking ahead…" : "Analyzing position…";
+    linesContainerEl.innerHTML = `
+      <div class="lines-thinking" role="status" aria-live="polite">
+        <div class="lines-thinking-head">
+          <span class="lines-thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span>${label}</span>
+        </div>
+        <div class="line-skeleton" aria-hidden="true"></div>
+        <div class="line-skeleton" aria-hidden="true"></div>
+        <div class="line-skeleton" aria-hidden="true"></div>
+      </div>
+    `;
+  }
+
   async function analyzeCurrentPosition() {
     if (state.analyzeAbort) state.analyzeAbort.abort();
     const ctrl = new AbortController();
     state.analyzeAbort = ctrl;
+    const reqId = ++analyzeSeq;
 
     const isPlay = state.mode === "play";
+    // Immediately clear stale arrows & old candidate moves while computing the new position.
+    if (!isPlay) {
+      showAnalysisThinking();
+    } else {
+      arrowsLayerEl.innerHTML = "";
+      state.lastAnalysis = null;
+    }
+
     try {
       const res = await fetch("/api/analyze", {
         method: "POST",
@@ -745,6 +775,7 @@
           mcts_sims: (!isPlay && state.mctsAnalyze) ? 64 : 0,
         }),
       });
+      if (reqId !== analyzeSeq) return;
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -757,15 +788,22 @@
           renderSquaresAndPlayers();
           return;
         }
+        if (!isPlay) linesContainerEl.innerHTML = `<p class="empty-hint">${err.detail || "Could not analyze position."}</p>`;
         setStatus(err.detail || "Could not load position.");
         return;
       }
 
       const data = await res.json();
+      if (reqId !== analyzeSeq) return;
+
       state.legalMoves = data.legal_moves || [];
       state.inCheck = Boolean(data.in_check);
       state.whiteScore = data.white_score ?? 0.5;
       if (state.positions[state.ply]) state.positions[state.ply].fen = data.fen;
+      if (data.last_move_san && state.ply > 0 && state.movesSan[state.ply - 1] === data.last_move) {
+        state.movesSan[state.ply - 1] = data.last_move_san;
+        renderMovesList();
+      }
 
       // In Play mode, NEVER render eval bar, arrows, opening book, or top-3 hints!
       if (!isPlay) {
@@ -782,7 +820,10 @@
       renderSquaresAndPlayers();
       saveSession();
     } catch (err) {
-      if (err.name !== "AbortError") setStatus("Unable to connect to the server.");
+      if (err.name !== "AbortError") {
+        if (!isPlay) linesContainerEl.innerHTML = `<p class="empty-hint">Unable to connect to the server.</p>`;
+        setStatus("Unable to connect to the server.");
+      }
     }
   }
 
