@@ -21,8 +21,9 @@ def _load_engine(checkpoint: Path | None, stockfish: Path | None) -> HumanChessE
     settings = get_settings()
     ckpt = checkpoint or settings.checkpoint_path
     sf = stockfish or settings.stockfish_path
+    meta: dict = {}
     if ckpt and ckpt.exists():
-        model, _ = load_checkpoint(ckpt)
+        model, meta = load_checkpoint(ckpt)
     else:
         model = HumanChessNet(
             num_blocks=settings.num_res_blocks,
@@ -30,7 +31,7 @@ def _load_engine(checkpoint: Path | None, stockfish: Path | None) -> HumanChessE
             se_ratio=settings.se_ratio,
             policy_size=settings.policy_size,
         )
-    return HumanChessEngine(model=model, stockfish_path=sf)
+    return HumanChessEngine(model=model, stockfish_path=sf, metadata=meta)
 
 
 def main() -> None:
