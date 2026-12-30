@@ -3,7 +3,7 @@
 
   const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
   const FILES = "abcdefgh";
-  const LINE_COLORS = ["#2e9e6b", "#4a90d9", "#d4943a"];
+  const LINE_COLORS = ["#32a874", "#5098e6", "#db9a3f"];
   const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9 };
   const START_COUNTS = { p: 8, n: 2, b: 2, r: 2, q: 1 };
 
@@ -32,18 +32,15 @@
 1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Be3 Bg7 5. Qd2 c6 6. f3 b5 7. Nge2 Nbd7 8. Bh6 Bxh6 9. Qxh6 Bb7 10. a3 e5 11. O-O-O Qe7 12. Kb1 a6 13. Nc1 O-O-O 14. Nb3 exd4 15. Rxd4 c5 16. Rd1 Nb6 17. g3 Kb8 18. Na5 Ba8 19. Bh3 d5 20. Qf4+ Ka7 21. Rhe1 d4 22. Nd5 Nbxd5 23. exd5 Qd6 24. Rxd4 cxd4 25. Re7+ Kb6 26. Qxd4+ Kxa5 27. b4+ Ka4 28. Qc3 Qxd5 29. Ra7 Bb7 30. Rxb7 Qc4 31. Qxf6 Kxa3 32. Qxa6+ Kxb4 33. c3+ Kxc3 34. Qa1+ Kd2 35. Qb2+ Kd1 36. Bf1 Rd2 37. Rd7 Rxd7 38. Bxc4 bxc4 39. Qxh8 1-0`,
   };
 
-  // --- Pure JS board state helpers for instant PGN scrubbing ---
+  // --- Board Helpers ---
   function fenToGrid(fen) {
     const grid = Array.from({ length: 8 }, () => Array(8).fill(""));
     const rows = fen.split(" ")[0].split("/");
     for (let r = 0; r < 8; r++) {
       let c = 0;
       for (const ch of rows[r]) {
-        if (ch >= "1" && ch <= "8") {
-          c += Number(ch);
-        } else {
-          grid[r][c++] = ch;
-        }
+        if (ch >= "1" && ch <= "8") c += Number(ch);
+        else grid[r][c++] = ch;
       }
     }
     return grid;
@@ -56,10 +53,7 @@
       let s = "";
       for (let c = 0; c < 8; c++) {
         if (!grid[r][c]) empty++;
-        else {
-          if (empty) { s += empty; empty = 0; }
-          s += grid[r][c];
-        }
+        else { if (empty) { s += empty; empty = 0; } s += grid[r][c]; }
       }
       if (empty) s += empty;
       rows.push(s);
@@ -67,13 +61,8 @@
     return rows.join("/");
   }
 
-  function sqToRC(sq) {
-    return { r: 8 - Number(sq[1]), c: FILES.indexOf(sq[0]) };
-  }
-
-  function rcToSq(r, c) {
-    return FILES[c] + String(8 - r);
-  }
+  function sqToRC(sq) { return { r: 8 - Number(sq[1]), c: FILES.indexOf(sq[0]) }; }
+  function rcToSq(r, c) { return FILES[c] + String(8 - r); }
 
   function applyUciToState(prev, uci) {
     const grid = prev.grid.map((row) => row.slice());
@@ -87,29 +76,20 @@
     let captured = Boolean(target);
     let castle = false;
 
-    // En passant capture
     if (piece.toLowerCase() === "p" && from.c !== to.c && !target) {
       grid[from.r][to.c] = "";
       captured = true;
     }
 
-    // Move piece (with promotion if any)
     grid[from.r][from.c] = "";
     grid[to.r][to.c] = promo ? (isWhite ? promo.toUpperCase() : promo.toLowerCase()) : piece;
 
-    // Castling rook shift
     if (piece.toLowerCase() === "k" && Math.abs(to.c - from.c) === 2) {
       castle = true;
-      if (to.c === 6) {
-        grid[from.r][5] = grid[from.r][7];
-        grid[from.r][7] = "";
-      } else if (to.c === 2) {
-        grid[from.r][3] = grid[from.r][0];
-        grid[from.r][0] = "";
-      }
+      if (to.c === 6) { grid[from.r][5] = grid[from.r][7]; grid[from.r][7] = ""; }
+      else if (to.c === 2) { grid[from.r][3] = grid[from.r][0]; grid[from.r][0] = ""; }
     }
 
-    // Update castling rights & turn heuristically (exact FEN always comes from server in Play mode)
     const parts = prev.fen.split(" ");
     let rights = parts[2] || "-";
     const dropRight = (ch) => { rights = rights.replace(ch, ""); };
@@ -143,15 +123,13 @@
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
         const ch = grid[r][c];
-        if (!ch) continue;
-        const low = ch.toLowerCase();
-        if (low === "k") continue;
-        if (ch === ch.toUpperCase()) cur.w[low]++;
-        else cur.b[low]++;
+        if (!ch || ch.toLowerCase() === "k") continue;
+        if (ch === ch.toUpperCase()) cur.w[ch.toLowerCase()]++;
+        else cur.b[ch.toLowerCase()]++;
       }
     }
-    const whiteCaptured = []; // black pieces missing
-    const blackCaptured = []; // white pieces missing
+    const whiteCaptured = [];
+    const blackCaptured = [];
     let wMat = 0, bMat = 0;
     for (const k of ["q", "r", "b", "n", "p"]) {
       wMat += cur.w[k] * PIECE_VALUES[k];
@@ -162,15 +140,21 @@
     return { whiteCaptured, blackCaptured, diff: wMat - bMat };
   }
 
-  function findCheckedKing(grid, turnColor) {
-    // Lightweight UI-only visual highlight driven by server's in_check boolean.
-    const kingChar = turnColor === "w" ? "K" : "k";
+  function findKing(grid, turnColor) {
+    const target = turnColor === "w" ? "K" : "k";
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
-        if (grid[r][c] === kingChar) return rcToSq(r, c);
+        if (grid[r][c] === target) return rcToSq(r, c);
       }
     }
     return null;
+  }
+
+  function formatClock(seconds) {
+    const s = Math.max(0, Math.floor(seconds));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${String(rem).padStart(2, "0")}`;
   }
 
   // --- App State ---
@@ -193,17 +177,24 @@
     headers: { White: "White", Black: "Black", WhiteElo: "", BlackElo: "", Result: "*" },
     playSide: "white",
     playStyle: "top1",
+    gameEnded: false,
     busy: false,
+    stockfishAvailable: false,
     autoplayTimer: null,
-    pendingPromo: null,
     analyzeAbort: null,
     parsedGames: [],
     soundMuted: false,
+    clockBase: 0,
+    clocks: { white: 0, black: 0 },
+    clockTimer: null,
   };
 
   // --- DOM Refs ---
   const $ = (id) => document.getElementById(id);
+  const boardStageEl = document.querySelector(".board-stage");
+  const modeSwitchEl = $("modeSwitch");
   const boardSquaresEl = $("boardSquares");
+  const fxLayerEl = $("fxLayer");
   const boardCoordsEl = $("boardCoords");
   const piecesLayerEl = $("piecesLayer");
   const arrowsLayerEl = $("arrowsLayer");
@@ -224,6 +215,7 @@
   const reviewBtnEl = $("reviewBtn");
   const gameOverBannerEl = $("gameOverBanner");
   const gameOverTitleEl = $("gameOverTitle");
+  const gameOverSubEl = $("gameOverSub");
   const promoOverlayEl = $("promoOverlay");
   const promoPickerEl = $("promoPicker");
   const newGameModal = $("newGameModal");
@@ -233,38 +225,154 @@
     statusToastEl.textContent = msg;
     if (toastTimer) clearTimeout(toastTimer);
     if (!persist && msg) {
-      toastTimer = setTimeout(() => { statusToastEl.textContent = ""; }, 3500);
+      toastTimer = setTimeout(() => { statusToastEl.textContent = ""; }, 3200);
     }
   }
 
-  function currentPos() {
-    return state.positions[state.ply];
-  }
-
-  function turnOf(fen) {
-    return fen.split(" ")[1] || "w";
-  }
-
+  function currentPos() { return state.positions[state.ply]; }
+  function turnOf(fen) { return fen.split(" ")[1] || "w"; }
   function isUsersTurn() {
     if (state.mode !== "play") return true;
     const t = turnOf(currentPos().fen);
     return (t === "w" && state.playSide === "white") || (t === "b" && state.playSide === "black");
   }
 
-  // --- Visual Board Coordinates & Squares ---
   function visualRC(r, c) {
-    return {
-      vr: state.flipped ? 7 - r : r,
-      vc: state.flipped ? 7 - c : c,
-    };
+    return { vr: state.flipped ? 7 - r : r, vc: state.flipped ? 7 - c : c };
   }
-
   function sqCenter(sq) {
     const { r, c } = sqToRC(sq);
     const { vr, vc } = visualRC(r, c);
     return { x: vc * 100 + 50, y: vr * 100 + 50 };
   }
 
+  function spawnCaptureRipple(sqName) {
+    const { r, c } = sqToRC(sqName);
+    const { vr, vc } = visualRC(r, c);
+    const ring = document.createElement("div");
+    ring.className = "fx-ripple";
+    ring.style.left = `${(vc + 0.5) * 12.5}%`;
+    ring.style.top = `${(vr + 0.5) * 12.5}%`;
+    fxLayerEl.appendChild(ring);
+    setTimeout(() => ring.remove(), 500);
+  }
+
+  // --- Clocks (Play Mode) ---
+  function stopClock() {
+    if (state.clockTimer) {
+      clearInterval(state.clockTimer);
+      state.clockTimer = null;
+    }
+  }
+
+  function startClock() {
+    stopClock();
+    if (state.mode !== "play" || state.clockBase <= 0 || state.gameEnded) {
+      renderClocks();
+      return;
+    }
+    state.clockTimer = setInterval(() => {
+      if (state.gameEnded || state.mode !== "play") {
+        stopClock();
+        return;
+      }
+      const turnKey = turnOf(currentPos().fen) === "w" ? "white" : "black";
+      state.clocks[turnKey] = Math.max(0, state.clocks[turnKey] - 1);
+      renderClocks();
+      if (state.clocks[turnKey] === 0) {
+        stopClock();
+        const winner = turnKey === "white" ? "Black" : "White";
+        showGameOver(`${winner} wins on time`, "Ready to review every move.");
+        ChessAudio.playGameOver();
+      }
+    }, 1000);
+    renderClocks();
+  }
+
+  function renderClocks() {
+    const show = state.mode === "play" && state.clockBase > 0;
+    const topClock = $("topClock");
+    const botClock = $("bottomClock");
+    topClock.hidden = !show;
+    botClock.hidden = !show;
+    if (!show) return;
+
+    const topKey = state.flipped ? "white" : "black";
+    const botKey = state.flipped ? "black" : "white";
+    const turnKey = turnOf(currentPos().fen) === "w" ? "white" : "black";
+
+    topClock.textContent = formatClock(state.clocks[topKey]);
+    botClock.textContent = formatClock(state.clocks[botKey]);
+    topClock.className = `clock-chip ${turnKey === topKey && !state.gameEnded ? "running" : ""} ${state.clocks[topKey] <= 30 ? "low" : ""}`;
+    botClock.className = `clock-chip ${turnKey === botKey && !state.gameEnded ? "running" : ""} ${state.clocks[botKey] <= 30 ? "low" : ""}`;
+  }
+
+  // --- Mode Sync (CRITICAL: Zero hints/arrows/eval in Play mode!) ---
+  function syncModeUI() {
+    const isPlay = state.mode === "play";
+    boardStageEl.classList.toggle("play-mode", isPlay);
+    modeSwitchEl.classList.toggle("is-play", isPlay);
+    $("tabPlay").classList.toggle("active", isPlay);
+    $("tabPlay").setAttribute("aria-selected", String(isPlay));
+    $("tabAnalyze").classList.toggle("active", !isPlay);
+    $("tabAnalyze").setAttribute("aria-selected", String(!isPlay));
+
+    $("matchPanel").hidden = !isPlay;
+    $("analysisPanel").hidden = isPlay;
+    $("fenQuickBar").hidden = isPlay;
+    $("reviewBtn").hidden = isPlay;
+    $("navGroup").hidden = isPlay;
+    $("btnResign").hidden = !(isPlay && !state.gameEnded);
+
+    if (isPlay) {
+      reviewPanelEl.hidden = true;
+      arrowsLayerEl.innerHTML = "";
+      $("matchStyleTag").textContent = state.playStyle === "weighted" ? "Varied" : "Classical";
+      updateTurnIndicator();
+    } else {
+      stopClock();
+      $("topThinking").hidden = true;
+      $("bottomThinking").hidden = true;
+      if (state.reviewData) reviewPanelEl.hidden = false;
+    }
+    renderClocks();
+  }
+
+  function updateTurnIndicator() {
+    if (state.mode !== "play") return;
+    const mine = isUsersTurn();
+    const dot = $("turnDot");
+    const label = $("turnLabel");
+    if (state.gameEnded) {
+      dot.className = "turn-dot";
+      label.textContent = "Match finished";
+    } else if (state.busy) {
+      dot.className = "turn-dot waiting";
+      label.textContent = "Grandmaster is thinking…";
+    } else if (mine) {
+      dot.className = "turn-dot";
+      label.textContent = "Your move";
+    } else {
+      dot.className = "turn-dot waiting";
+      label.textContent = "Waiting for reply…";
+    }
+
+    const topIsEngine = (state.flipped && state.playSide === "black") || (!state.flipped && state.playSide === "white");
+    $("topThinking").hidden = !(state.busy && topIsEngine);
+    $("bottomThinking").hidden = !(state.busy && !topIsEngine);
+  }
+
+  function showGameOver(title, subtitle) {
+    state.gameEnded = true;
+    stopClock();
+    gameOverTitleEl.textContent = title;
+    gameOverSubEl.textContent = subtitle || "";
+    gameOverBannerEl.hidden = false;
+    $("btnResign").hidden = true;
+    updateTurnIndicator();
+  }
+
+  // --- Board Setup ---
   const squareEls = [];
   const hitBtns = [];
   function initBoardGrid() {
@@ -310,9 +418,10 @@
   function renderSquaresAndPlayers() {
     const pos = currentPos();
     const grid = pos.grid;
+    const turnColor = turnOf(pos.fen);
     const lastFrom = pos.lastMove ? pos.lastMove.slice(0, 2) : null;
     const lastTo = pos.lastMove ? pos.lastMove.slice(2, 4) : null;
-    const checkedSq = state.inCheck ? findCheckedKing(grid, turnOf(pos.fen)) : null;
+    const checkedSq = state.inCheck ? findKing(grid, turnColor) : null;
 
     const legalTargets = new Set();
     if (state.selectedSq) {
@@ -327,51 +436,43 @@
         const c = state.flipped ? 7 - vc : vc;
         const sqName = rcToSq(r, c);
         const idx = vr * 8 + vc;
-        const el = squareEls[idx];
-        const isLight = (r + c) % 2 === 0;
-        let cls = `sq ${isLight ? "light" : "dark"}`;
+        let cls = `sq ${(r + c) % 2 === 0 ? "light" : "dark"}`;
         if (sqName === lastFrom || sqName === lastTo) cls += " last-move";
         if (sqName === state.selectedSq) cls += " selected";
         if (sqName === checkedSq) cls += " in-check";
-        if (legalTargets.has(sqName)) {
-          cls += grid[r][c] ? " legal-capture" : " legal-dot";
-        }
-        el.className = cls;
+        if (legalTargets.has(sqName)) cls += grid[r][c] ? " legal-capture" : " legal-dot";
+        squareEls[idx].className = cls;
 
         const btn = hitBtns[idx];
         btn.style.left = `${vc * 12.5}%`;
         btn.style.top = `${vr * 12.5}%`;
         btn.dataset.sq = sqName;
-        const piece = grid[r][c];
-        btn.setAttribute("aria-label", piece ? `${sqName} ${piece}` : sqName);
+        btn.setAttribute("aria-label", grid[r][c] ? `${sqName} ${grid[r][c]}` : sqName);
       }
     }
 
-    // Player headers & captured material
     const topIsWhite = state.flipped;
-    const topName = topIsWhite ? (state.headers.White || "White") : (state.headers.Black || "Black");
-    const botName = topIsWhite ? (state.headers.Black || "Black") : (state.headers.White || "White");
-    const topElo = topIsWhite ? state.headers.WhiteElo : state.headers.BlackElo;
-    const botElo = topIsWhite ? state.headers.BlackElo : state.headers.WhiteElo;
+    $("topPlayerName").textContent = topIsWhite ? (state.headers.White || "White") : (state.headers.Black || "Black");
+    $("bottomPlayerName").textContent = topIsWhite ? (state.headers.Black || "Black") : (state.headers.White || "White");
+    $("topPlayerElo").textContent = (topIsWhite ? state.headers.WhiteElo : state.headers.BlackElo) || "";
+    $("bottomPlayerElo").textContent = (topIsWhite ? state.headers.BlackElo : state.headers.WhiteElo) || "";
 
-    $("topPlayerName").textContent = topName;
-    $("bottomPlayerName").textContent = botName;
-    $("topPlayerElo").textContent = topElo ? `(${topElo})` : "";
-    $("bottomPlayerElo").textContent = botElo ? `(${botElo})` : "";
-    $("topSideDot").className = `side-dot ${topIsWhite ? "side-white" : ""}`;
-    $("bottomSideDot").className = `side-dot ${topIsWhite ? "" : "side-white"}`;
+    const topActive = (turnColor === "w" && topIsWhite) || (turnColor === "b" && !topIsWhite);
+    $("topAvatar").className = `avatar-badge ${topIsWhite ? "avatar-white" : ""} ${topActive && !state.gameEnded ? "active-turn" : ""}`;
+    $("bottomAvatar").className = `avatar-badge ${topIsWhite ? "" : "avatar-white"} ${!topActive && !state.gameEnded ? "active-turn" : ""}`;
 
     const cap = computeCaptures(grid);
     renderCaptures("topCaptures", topIsWhite ? cap.whiteCaptured : cap.blackCaptured, topIsWhite ? cap.diff : -cap.diff);
     renderCaptures("bottomCaptures", topIsWhite ? cap.blackCaptured : cap.whiteCaptured, topIsWhite ? -cap.diff : cap.diff);
 
     fenInputEl.value = pos.fen;
-    $("btnUndo").disabled = state.ply === 0 || state.busy;
+    $("btnUndo").disabled = state.ply === 0 || state.busy || state.gameEnded;
     $("btnStart").disabled = state.ply === 0;
     $("btnPrev").disabled = state.ply === 0;
     $("btnNext").disabled = state.ply >= state.movesUci.length;
     $("btnEnd").disabled = state.ply >= state.movesUci.length;
     reviewBtnEl.disabled = state.movesUci.length < 2 || state.busy;
+    updateTurnIndicator();
   }
 
   function renderCaptures(elId, list, diff) {
@@ -391,14 +492,19 @@
     }
   }
 
-  // --- Piece Layer with GPU transform sliding ---
+  // --- Piece Layer with GPU Slide + Landing Pop ---
   function renderPieces(animate = true) {
     piecesLayerEl.querySelectorAll(".piece").forEach((el) => el.remove());
-    const grid = currentPos().grid;
+    const pos = currentPos();
+    const grid = pos.grid;
     const prevGrid = animate && state.ply > 0 ? state.positions[state.ply - 1].grid : null;
-    const lastMove = currentPos().lastMove;
+    const lastMove = pos.lastMove;
     const movedFrom = lastMove ? sqToRC(lastMove.slice(0, 2)) : null;
     const movedTo = lastMove ? sqToRC(lastMove.slice(2, 4)) : null;
+
+    if (animate && pos.captured && lastMove) {
+      spawnCaptureRipple(lastMove.slice(2, 4));
+    }
 
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
@@ -410,21 +516,20 @@
         const el = document.createElement("div");
         el.className = "piece";
         el.dataset.sq = sqName;
-        el.dataset.piece = code;
         const img = document.createElement("img");
         img.src = pieceImgSrc(code);
         img.alt = "";
         el.appendChild(img);
 
-        const isLastMovedPiece = prevGrid && movedTo && r === movedTo.r && c === movedTo.c && movedFrom;
-        if (isLastMovedPiece) {
-          const startPos = visualRC(movedFrom.r, movedFrom.c);
+        const isLastMoved = prevGrid && movedTo && r === movedTo.r && c === movedTo.c && movedFrom;
+        if (isLastMoved) {
+          const fromVis = visualRC(movedFrom.r, movedFrom.c);
           el.classList.add("no-anim");
-          el.style.transform = `translate(${startPos.vc * 100}%, ${startPos.vr * 100}%)`;
+          el.style.transform = `translate(${fromVis.vc * 100}%, ${fromVis.vr * 100}%)`;
           piecesLayerEl.appendChild(el);
-          // Force style commit, then animate to destination
           el.getBoundingClientRect();
           el.classList.remove("no-anim");
+          el.classList.add("just-landed");
           el.style.transform = `translate(${vc * 100}%, ${vr * 100}%)`;
         } else {
           el.classList.add("no-anim");
@@ -440,11 +545,9 @@
   // --- Drag & Drop + Click-to-Move ---
   let dragState = null;
   function onPiecePointerDown(e, el, sqName) {
-    if (e.button !== 0 || state.busy || !gameOverBannerEl.hidden) return;
-    if (!isUsersTurn()) return;
+    if (e.button !== 0 || state.busy || state.gameEnded || !isUsersTurn()) return;
     const hasMovesFrom = state.legalMoves.some((m) => m.startsWith(sqName));
     if (!hasMovesFrom) {
-      // Allow capturing on an enemy piece if a friendly piece is already selected
       if (state.selectedSq && state.legalMoves.some((m) => m.startsWith(state.selectedSq + sqName))) {
         tryMakeMove(state.selectedSq, sqName);
       }
@@ -459,7 +562,7 @@
     el.setPointerCapture(e.pointerId);
     const startX = e.clientX;
     const startY = e.clientY;
-    dragState = { el, sqName, rect, startX, startY, moved: false };
+    dragState = { el, sqName, rect, moved: false };
 
     const moveAt = (cx, cy) => {
       const px = cx - rect.left - rect.width / 16;
@@ -469,9 +572,7 @@
 
     const onMove = (ev) => {
       if (!dragState) return;
-      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) {
-        dragState.moved = true;
-      }
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) dragState.moved = true;
       if (dragState.moved) moveAt(ev.clientX, ev.clientY);
     };
 
@@ -485,7 +586,6 @@
       el.classList.remove("dragging");
 
       if (!ds.moved) {
-        // Pure click: snap back and leave selectedSq highlighted for click-to-move
         const { r, c } = sqToRC(sqName);
         const { vr, vc } = visualRC(r, c);
         el.style.transform = `translate(${vc * 100}%, ${vr * 100}%)`;
@@ -495,15 +595,12 @@
       const col = Math.floor(((ev.clientX - rect.left) / rect.width) * 8);
       const row = Math.floor(((ev.clientY - rect.top) / rect.height) * 8);
       if (row >= 0 && row < 8 && col >= 0 && col < 8) {
-        const destR = state.flipped ? 7 - row : row;
-        const destC = state.flipped ? 7 - col : col;
-        const destSq = rcToSq(destR, destC);
+        const destSq = rcToSq(state.flipped ? 7 - row : row, state.flipped ? 7 - col : col);
         if (destSq !== sqName && state.legalMoves.some((m) => m.startsWith(sqName + destSq))) {
           tryMakeMove(sqName, destSq);
           return;
         }
       }
-      // Invalid drop -> snap back
       const { r, c } = sqToRC(sqName);
       const { vr, vc } = visualRC(r, c);
       el.style.transform = `translate(${vc * 100}%, ${vr * 100}%)`;
@@ -515,7 +612,7 @@
   }
 
   function onHitSquareClick(vidx) {
-    if (state.busy || !gameOverBannerEl.hidden || !isUsersTurn()) return;
+    if (state.busy || state.gameEnded || !isUsersTurn()) return;
     const sqName = hitBtns[vidx].dataset.sq;
     if (!state.selectedSq) {
       if (state.legalMoves.some((m) => m.startsWith(sqName))) {
@@ -551,7 +648,6 @@
   }
 
   function openPromotionPicker(fromSq, toSq, color) {
-    state.pendingPromo = { fromSq, toSq };
     promoPickerEl.innerHTML = "";
     for (const p of ["q", "r", "b", "n"]) {
       const btn = document.createElement("button");
@@ -564,7 +660,6 @@
       btn.appendChild(img);
       btn.addEventListener("click", () => {
         promoOverlayEl.hidden = true;
-        state.pendingPromo = null;
         commitMove(fromSq + toSq + p);
       });
       promoPickerEl.appendChild(btn);
@@ -581,7 +676,6 @@
       return;
     }
 
-    // Analyze mode: branch from current ply & fetch fresh 3 lines
     const baseMoves = state.movesUci.slice(0, state.ply);
     const nextState = applyUciToState(currentPos(), moveUci);
     state.movesUci = [...baseMoves, moveUci];
@@ -591,17 +685,13 @@
     state.reviewData = null;
     reviewPanelEl.hidden = true;
 
+    const prevTop = state.lastAnalysis?.top_moves?.find((m) => m.move_uci === moveUci);
+    if (prevTop) state.movesSan[state.ply - 1] = prevTop.move_san;
+
     playSoundForState(nextState, false);
     renderPieces(true);
     renderSquaresAndPlayers();
     renderMovesList();
-
-    // Update exact SAN label from server analysis? Quick lookup via top_moves or keep SAN
-    const prevTop = state.lastAnalysis?.top_moves?.find((m) => m.move_uci === moveUci);
-    if (prevTop) {
-      state.movesSan[state.ply - 1] = prevTop.move_san;
-      renderMovesList();
-    }
     await analyzeCurrentPosition();
   }
 
@@ -619,7 +709,7 @@
     const ctrl = new AbortController();
     state.analyzeAbort = ctrl;
 
-    const pos = currentPos();
+    const isPlay = state.mode === "play";
     try {
       const res = await fetch("/api/analyze", {
         method: "POST",
@@ -629,41 +719,44 @@
           fen: state.initialFen,
           moves: state.movesUci.slice(0, state.ply),
           guardrail: guardrailToggleEl.checked,
-          top_k: 3,
-          line_depth: 5,
+          top_k: isPlay ? 1 : 3,
+          line_depth: isPlay ? 0 : 5,
         }),
       });
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         if (err.detail && err.detail.toLowerCase().includes("game over")) {
-          linesContainerEl.innerHTML = `<p class="empty-hint">Game over — no legal moves left.</p>`;
-          arrowsLayerEl.innerHTML = "";
+          if (!isPlay) {
+            linesContainerEl.innerHTML = `<p class="empty-hint">Game over — no further moves.</p>`;
+            arrowsLayerEl.innerHTML = "";
+          }
           state.legalMoves = [];
           renderSquaresAndPlayers();
           return;
         }
-        setStatus(err.detail || "Could not analyze position.");
+        setStatus(err.detail || "Could not load position.");
         return;
       }
 
       const data = await res.json();
-      state.lastAnalysis = data;
       state.legalMoves = data.legal_moves || [];
       state.inCheck = Boolean(data.in_check);
       state.whiteScore = data.white_score ?? 0.5;
-      if (state.positions[state.ply]) {
-        state.positions[state.ply].fen = data.fen;
-      }
+      if (state.positions[state.ply]) state.positions[state.ply].fen = data.fen;
 
-      renderEvalBar(state.whiteScore, data.stockfish_cp, data.turn);
-      renderLines(data);
-      renderArrows(data.top_moves || []);
+      // In Play mode, NEVER render eval bar, arrows, or top-3 hints!
+      if (!isPlay) {
+        state.lastAnalysis = data;
+        renderEvalBar(state.whiteScore, data.stockfish_cp, data.turn);
+        renderLines(data);
+        renderArrows(data.top_moves || []);
+      } else {
+        arrowsLayerEl.innerHTML = "";
+      }
       renderSquaresAndPlayers();
     } catch (err) {
-      if (err.name !== "AbortError") {
-        setStatus("Server unreachable. Check if the Python server is running.");
-      }
+      if (err.name !== "AbortError") setStatus("Unable to connect to the server.");
     }
   }
 
@@ -672,7 +765,6 @@
     const prevPos = currentPos();
     const tempUserPos = applyUciToState(prevPos, userMoveUci);
 
-    // Optimistic slide for user's move
     state.movesUci = [...state.movesUci.slice(0, state.ply), userMoveUci];
     state.movesSan = [...state.movesSan.slice(0, state.ply), userMoveUci];
     state.positions = [...state.positions.slice(0, state.ply + 1), tempUserPos];
@@ -680,7 +772,6 @@
     playSoundForState(tempUserPos, false);
     renderPieces(true);
     renderSquaresAndPlayers();
-    setStatus("Human GM is thinking…", true);
 
     try {
       const res = await fetch("/api/play", {
@@ -692,62 +783,55 @@
           move_uci: userMoveUci,
           guardrail: guardrailToggleEl.checked,
           top_k: 3,
-          line_depth: 4,
+          line_depth: 0,
           sample_mode: state.playStyle,
         }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         setStatus(err.detail || "Illegal move.");
-        state.busy = false;
         return;
       }
 
       const data = await res.json();
       state.movesSan[state.ply - 1] = data.user_move_san;
 
+      // Brief natural human pause so the reply slide feels crisp and deliberate
       if (data.engine_move_uci) {
+        await new Promise((resolve) => setTimeout(resolve, 260));
         const engPos = applyUciToState(tempUserPos, data.engine_move_uci);
         engPos.fen = data.fen;
         state.movesUci.push(data.engine_move_uci);
         state.movesSan.push(data.engine_move_san);
         state.positions.push(engPos);
         state.ply = state.movesUci.length;
-        state.lastAnalysis = data.engine_reply;
-        renderLines(data.engine_reply);
-        if (state.showArrows) renderArrows(data.engine_reply.top_moves || []);
-        setTimeout(() => playSoundForState(engPos, data.in_check, data.game_over), 110);
+        state.inCheck = Boolean(data.in_check);
+        playSoundForState(engPos, data.in_check, data.game_over);
       } else {
         state.positions[state.ply].fen = data.fen;
+        state.inCheck = Boolean(data.in_check);
         playSoundForState(tempUserPos, data.in_check, data.game_over);
       }
 
-      state.inCheck = Boolean(data.in_check);
-      state.whiteScore = data.white_score ?? 0.5;
       state.legalMoves = data.legal_moves || [];
-      renderEvalBar(state.whiteScore, data.engine_reply?.stockfish_cp, turnOf(data.fen) === "w" ? "white" : "black");
       renderPieces(true);
-      renderSquaresAndPlayers();
       renderMovesList();
 
       if (data.game_over) {
-        gameOverTitleEl.textContent = data.game_over_label || `Game over (${data.result})`;
-        gameOverBannerEl.hidden = false;
-        setStatus(data.game_over_label || "Game over");
-      } else {
-        setStatus("");
+        showGameOver(data.game_over_label || `Game over (${data.result})`, "Click Analyze game to review every move.");
       }
     } catch {
       setStatus("Could not reach server.");
     } finally {
       state.busy = false;
       renderSquaresAndPlayers();
+      renderClocks();
     }
   }
 
   async function requestEngineFirstMove() {
     state.busy = true;
-    setStatus("Human GM is opening…", true);
+    updateTurnIndicator();
     try {
       const res = await fetch("/api/analyze", {
         method: "POST",
@@ -757,11 +841,12 @@
           moves: [],
           guardrail: guardrailToggleEl.checked,
           top_k: 3,
-          line_depth: 4,
+          line_depth: 0,
         }),
       });
       if (!res.ok) return;
       const data = await res.json();
+      await new Promise((resolve) => setTimeout(resolve, 280));
       const moveUci = data.selected_move;
       const nextPos = applyUciToState(currentPos(), moveUci);
       state.movesUci = [moveUci];
@@ -774,12 +859,12 @@
       await analyzeCurrentPosition();
     } finally {
       state.busy = false;
-      setStatus("");
       renderSquaresAndPlayers();
+      renderClocks();
     }
   }
 
-  // --- Eval Bar, Top-3 Lines & Tapered SVG Arrows ---
+  // --- Eval Bar, Lines & Animated Arrows (Analyze Mode Only) ---
   function renderEvalBar(whiteScore, stockfishCp, turnStr) {
     const clamped = Math.max(0.03, Math.min(0.97, Number(whiteScore)));
     evalFillWhiteEl.style.transform = `scaleY(${clamped})`;
@@ -788,9 +873,8 @@
     let label;
     if (stockfishCp !== null && stockfishCp !== undefined) {
       const whiteCp = turnStr === "white" ? stockfishCp : -stockfishCp;
-      if (Math.abs(whiteCp) > 90000) {
-        label = whiteCp > 0 ? "+M" : "-M";
-      } else {
+      if (Math.abs(whiteCp) > 90000) label = whiteCp > 0 ? "+M" : "-M";
+      else {
         const pawns = (whiteCp / 100).toFixed(1);
         label = whiteCp >= 0 ? `+${pawns}` : `${pawns}`;
       }
@@ -820,11 +904,9 @@
     linesContainerEl.innerHTML = "";
     moves.slice(0, 3).forEach((m, i) => {
       const pct = (m.probability * 100).toFixed(1);
-      const scale = Math.max(0.02, Math.min(1, m.probability));
+      const scale = Math.max(0.03, Math.min(1, m.probability));
       const pvText = (m.pv_san && m.pv_san.length > 1) ? m.pv_san.join(" ") : m.move_san;
-      const evalText = (m.white_score !== null && m.white_score !== undefined)
-        ? `${Math.round(m.white_score * 100)}% W`
-        : "";
+      const evalText = (m.white_score !== null && m.white_score !== undefined) ? `${Math.round(m.white_score * 100)}% W` : "";
 
       const card = document.createElement("button");
       card.type = "button";
@@ -834,45 +916,46 @@
         <div class="line-top">
           <span class="line-rank">#${i + 1}</span>
           <span class="line-san">${m.move_san}</span>
-          <span class="line-prob-track"><span class="line-prob-fill" style="display:block;background:${LINE_COLORS[i]};transform:scaleX(${scale})"></span></span>
+          <span class="line-prob-track"><span class="line-prob-fill" style="background:${LINE_COLORS[i]};transform:scaleX(0)"></span></span>
           <span class="line-prob">${pct}%</span>
           <span class="line-eval">${evalText}</span>
         </div>
         <div class="line-pv">${pvText}</div>
       `;
 
+      const fill = card.querySelector(".line-prob-fill");
+      requestAnimationFrame(() => { fill.style.transform = `scaleX(${scale})`; });
+
       card.addEventListener("mouseenter", () => {
         state.hoveredLineIdx = i;
-        renderArrows(moves);
+        renderArrows(moves, false);
       });
       card.addEventListener("mouseleave", () => {
         state.hoveredLineIdx = null;
-        renderArrows(moves);
+        renderArrows(moves, false);
       });
       card.addEventListener("click", () => {
-        if (state.mode === "analyze" && gameOverBannerEl.hidden) {
-          commitMove(m.move_uci);
-        }
+        if (state.mode === "analyze" && !state.gameEnded) commitMove(m.move_uci);
       });
       linesContainerEl.appendChild(card);
     });
 
+    // Only show comparison strip if Stockfish actually returned data — zero dev prompts!
     const parts = [];
     if (data.guardrail_triggered) {
-      parts.push(`<span class="veto-note">Guardrail vetoed #1 blunder → ${data.selected_san}</span>`);
+      parts.push(`<span class="veto-note">Safety net adjusted move to ${data.selected_san}</span>`);
     }
     if (data.stockfish_best) {
       const cp = data.stockfish_cp !== null ? `${(data.stockfish_cp / 100).toFixed(2)}` : "—";
-      parts.push(`Stockfish #1: <strong>${data.stockfish_best}</strong> (${cp})`);
-    } else {
-      parts.push(`Stockfish optional — add <code>bin/stockfish.exe</code> for blunder veto &amp; CP eval.`);
+      parts.push(`Tactical check: ${data.stockfish_best} (${cp})`);
     }
     sfStripEl.innerHTML = parts.join(" · ");
+    sfStripEl.hidden = parts.length === 0;
   }
 
-  function renderArrows(topMoves) {
+  function renderArrows(topMoves, animate = true) {
     arrowsLayerEl.innerHTML = "";
-    if (!state.showArrows || !topMoves || !topMoves.length) return;
+    if (state.mode === "play" || !state.showArrows || !topMoves || !topMoves.length) return;
 
     const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
     topMoves.slice(0, 3).forEach((_, idx) => {
@@ -891,7 +974,6 @@
     });
     arrowsLayerEl.appendChild(defs);
 
-    // Draw #3 -> #1 so #1 sits visually on top
     for (let idx = Math.min(topMoves.length, 3) - 1; idx >= 0; idx--) {
       const m = topMoves[idx];
       const from = sqCenter(m.move_uci.slice(0, 2));
@@ -902,38 +984,37 @@
       const ux = dx / len;
       const uy = dy / len;
 
-      const startX = from.x + ux * 16;
-      const startY = from.y + uy * 16;
-      const endX = to.x - ux * 26;
-      const endY = to.y - uy * 26;
-
       const activeHover = state.hoveredLineIdx === null || state.hoveredLineIdx === idx;
       const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
       g.setAttribute("class", "arrow-group");
-      g.setAttribute("opacity", state.hoveredLineIdx === idx ? "0.96" : activeHover ? (idx === 0 ? "0.86" : idx === 1 ? "0.62" : "0.48") : "0.14");
+      g.setAttribute("opacity", state.hoveredLineIdx === idx ? "0.96" : activeHover ? (idx === 0 ? "0.86" : idx === 1 ? "0.6" : "0.46") : "0.12");
 
       const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-      line.setAttribute("x1", String(startX));
-      line.setAttribute("y1", String(startY));
-      line.setAttribute("x2", String(endX));
-      line.setAttribute("y2", String(endY));
+      line.setAttribute("x1", String(from.x + ux * 16));
+      line.setAttribute("y1", String(from.y + uy * 16));
+      line.setAttribute("x2", String(to.x - ux * 26));
+      line.setAttribute("y2", String(to.y - uy * 26));
       line.setAttribute("stroke", LINE_COLORS[idx]);
       line.setAttribute("stroke-width", state.hoveredLineIdx === idx ? "18" : idx === 0 ? "15" : idx === 1 ? "11" : "9");
       line.setAttribute("stroke-linecap", "round");
       line.setAttribute("marker-end", `url(#arrowHead${idx})`);
+      if (animate) {
+        line.setAttribute("class", "arrow-shaft");
+        line.style.animationDelay = `${idx * 65}ms`;
+      }
       g.appendChild(line);
       arrowsLayerEl.appendChild(g);
     }
   }
 
-  // --- Move List & Review Graph ---
+  // --- Move List & Animated Review Graph ---
   function renderMovesList() {
     if (!state.movesSan.length) {
-      movesListEl.innerHTML = `<p class="empty-hint">Make a move or import a PGN to see the move list.</p>`;
+      movesListEl.innerHTML = `<p class="empty-hint">Make a move or import a PGN to track the game.</p>`;
       return;
     }
 
-    const reviewMoves = state.reviewData?.moves || [];
+    const reviewMoves = (state.mode === "analyze" && state.reviewData) ? state.reviewData.moves : [];
     const table = document.createElement("div");
     table.className = "move-table";
 
@@ -958,11 +1039,7 @@
       nEl.textContent = `${moveNum}.`;
       table.appendChild(nEl);
       table.appendChild(makePlyBtn(i, reviewMoves[i]));
-      if (i + 1 < state.movesSan.length) {
-        table.appendChild(makePlyBtn(i + 1, reviewMoves[i + 1]));
-      } else {
-        table.appendChild(document.createElement("div"));
-      }
+      table.appendChild(i + 1 < state.movesSan.length ? makePlyBtn(i + 1, reviewMoves[i + 1]) : document.createElement("div"));
       i += 2;
       moveNum++;
     }
@@ -985,20 +1062,18 @@
     if (rev) {
       const dot = document.createElement("span");
       dot.className = `rank-dot rank-${rev.rank}`;
-      dot.title = rev.rank === 1
-        ? `GM #1 (${Math.round(rev.played_prob * 100)}%)`
-        : rev.rank > 1
-          ? `GM #${rev.rank} (${Math.round(rev.played_prob * 100)}%)`
-          : `Unusual (${Math.round(rev.played_prob * 100)}%)`;
+      dot.title = rev.rank === 1 ? "Top GM move" : rev.rank > 1 ? `Candidate #${rev.rank}` : "Unusual choice";
       btn.appendChild(dot);
     }
 
-    btn.addEventListener("click", () => jumpToPly(ply));
+    btn.addEventListener("click", () => {
+      if (state.mode === "analyze") jumpToPly(ply);
+    });
     return btn;
   }
 
-  function renderEvalGraph() {
-    if (!state.reviewData) {
+  function renderEvalGraph(animate = false) {
+    if (state.mode !== "analyze" || !state.reviewData) {
       reviewPanelEl.hidden = true;
       return;
     }
@@ -1018,20 +1093,19 @@
 
     evalGraphEl.innerHTML = `
       <rect x="0" y="0" width="${w}" height="${h / 2}" fill="#22201c" />
-      <rect x="0" y="${h / 2}" width="${w}" height="${h / 2}" fill="#171512" />
+      <rect x="0" y="${h / 2}" width="${w}" height="${h / 2}" fill="#151311" />
       <line x1="0" y1="${h / 2}" x2="${w}" y2="${h / 2}" stroke="#3e3931" stroke-dasharray="3 3" />
-      <polygon points="${areaPts}" fill="rgba(238,234,226,0.2)" />
-      <polyline points="${pts}" fill="none" stroke="#eeeae2" stroke-width="2" />
-      <line x1="${headX}" y1="0" x2="${headX}" y2="${h}" stroke="#2e9e6b" stroke-width="2" />
+      <polygon class="${animate ? "graph-area" : ""}" points="${areaPts}" fill="rgba(242,237,228,0.18)" />
+      <polyline class="${animate ? "graph-line" : ""}" points="${pts}" fill="none" stroke="#f2ede4" stroke-width="2" />
+      <line x1="${headX}" y1="0" x2="${headX}" y2="${h}" stroke="#32a874" stroke-width="2" />
     `;
   }
 
   evalGraphEl.addEventListener("click", (e) => {
-    if (!state.reviewData) return;
+    if (!state.reviewData || state.mode !== "analyze") return;
     const rect = evalGraphEl.getBoundingClientRect();
     const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const targetPly = Math.round(frac * (state.reviewData.white_scores.length - 1));
-    jumpToPly(targetPly);
+    jumpToPly(Math.round(frac * (state.reviewData.white_scores.length - 1)));
   });
 
   async function runGameReview() {
@@ -1042,10 +1116,7 @@
       const res = await fetch("/api/review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          initial_fen: state.initialFen,
-          moves_uci: state.movesUci,
-        }),
+        body: JSON.stringify({ initial_fen: state.initialFen, moves_uci: state.movesUci }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -1053,9 +1124,9 @@
         return;
       }
       state.reviewData = await res.json();
-      renderEvalGraph();
+      renderEvalGraph(true);
       renderMovesList();
-      setStatus("Game review complete — click the graph or moves to inspect.");
+      setStatus("Review ready — click any move or point on the curve.");
     } finally {
       reviewBtnEl.disabled = state.movesUci.length < 2;
       reviewBtnEl.textContent = "Review game";
@@ -1073,15 +1144,13 @@
     renderPieces(forward);
     renderSquaresAndPlayers();
     renderMovesList();
-    if (state.reviewData) renderEvalGraph();
-    if (!gameOverBannerEl.hidden && state.ply < state.movesUci.length) {
-      gameOverBannerEl.hidden = true;
-    }
+    if (state.reviewData) renderEvalGraph(false);
+    if (!gameOverBannerEl.hidden && state.ply < state.movesUci.length) gameOverBannerEl.hidden = true;
     analyzeCurrentPosition();
   }
 
   function undoMove() {
-    if (state.ply === 0 || state.busy) return;
+    if (state.ply === 0 || state.busy || state.gameEnded) return;
     stopAutoplay();
     const drop = (state.mode === "play" && state.ply >= 2 && isUsersTurn()) ? 2 : 1;
     const target = Math.max(0, state.ply - drop);
@@ -1090,7 +1159,6 @@
       state.movesUci = state.movesUci.slice(0, target);
       state.movesSan = state.movesSan.slice(0, target);
       state.positions = state.positions.slice(0, target + 1);
-      gameOverBannerEl.hidden = true;
     }
     state.selectedSq = null;
     renderPieces(false);
@@ -1109,26 +1177,22 @@
   }
 
   function toggleAutoplay() {
-    if (state.autoplayTimer) {
-      stopAutoplay();
-      return;
-    }
+    if (state.mode === "play") return;
+    if (state.autoplayTimer) { stopAutoplay(); return; }
     if (state.ply >= state.movesUci.length) return;
     $("btnAutoplay").setAttribute("aria-pressed", "true");
     $("autoplayIcon").setAttribute("d", "M6 19h4V5H6v14zm8-14v14h4V5h-4z");
     state.autoplayTimer = setInterval(() => {
-      if (state.ply >= state.movesUci.length) {
-        stopAutoplay();
-        return;
-      }
+      if (state.ply >= state.movesUci.length) { stopAutoplay(); return; }
       jumpToPly(state.ply + 1);
-    }, 900);
+    }, 850);
   }
 
-  // --- PGN & FEN Loading ---
+  // --- PGN & FEN ---
   function loadParsedGame(game) {
     stopAutoplay();
-    switchMode("analyze");
+    state.mode = "analyze";
+    state.gameEnded = false;
     gameOverBannerEl.hidden = true;
     state.initialFen = game.initial_fen || START_FEN;
     state.headers = game.headers || { White: "White", Black: "Black" };
@@ -1140,14 +1204,14 @@
     }
     state.ply = 0;
     state.reviewData = null;
-    reviewPanelEl.hidden = true;
     state.selectedSq = null;
 
+    syncModeUI();
     renderPieces(false);
     renderSquaresAndPlayers();
     renderMovesList();
     switchSubtab("moves");
-    setStatus(`Loaded ${state.headers.White} vs ${state.headers.Black} (${state.movesUci.length} plies).`);
+    setStatus(`Loaded ${state.headers.White} vs ${state.headers.Black}.`);
     analyzeCurrentPosition();
   }
 
@@ -1176,11 +1240,11 @@
           const b = document.createElement("button");
           b.type = "button";
           b.className = "game-option";
-          b.textContent = `${g.headers.White} vs ${g.headers.Black} (${g.headers.Result}) · ${g.ply_count} plies`;
+          b.textContent = `${g.headers.White} vs ${g.headers.Black} (${g.headers.Result})`;
           b.addEventListener("click", () => loadParsedGame(g));
           picker.appendChild(b);
         });
-        setStatus(`Found ${state.parsedGames.length} games — pick one to load.`);
+        setStatus(`Found ${state.parsedGames.length} games — select one to load.`);
       }
     } catch {
       setStatus("Could not reach server to parse PGN.");
@@ -1189,7 +1253,8 @@
 
   function loadFen(fen) {
     stopAutoplay();
-    switchMode("analyze");
+    state.mode = "analyze";
+    state.gameEnded = false;
     gameOverBannerEl.hidden = true;
     try {
       const grid = fenToGrid(fen);
@@ -1200,8 +1265,8 @@
       state.positions = [{ fen, grid, lastMove: null }];
       state.ply = 0;
       state.reviewData = null;
-      reviewPanelEl.hidden = true;
       state.selectedSq = null;
+      syncModeUI();
       renderPieces(false);
       renderSquaresAndPlayers();
       renderMovesList();
@@ -1209,16 +1274,6 @@
     } catch {
       setStatus("Invalid FEN string.");
     }
-  }
-
-  // --- Mode & UI Switching ---
-  function switchMode(mode) {
-    state.mode = mode;
-    const isPlay = mode === "play";
-    $("tabPlay").classList.toggle("active", isPlay);
-    $("tabPlay").setAttribute("aria-selected", String(isPlay));
-    $("tabAnalyze").classList.toggle("active", !isPlay);
-    $("tabAnalyze").setAttribute("aria-selected", String(!isPlay));
   }
 
   function switchSubtab(name) {
@@ -1231,44 +1286,62 @@
     $("paneImport").hidden = isMoves;
   }
 
-  function startNewPlayGame(sideChoice, styleChoice, useGuardrail) {
+  function startNewPlayGame(sideChoice, clockSeconds, styleChoice) {
     stopAutoplay();
     gameOverBannerEl.hidden = true;
+    state.gameEnded = false;
     const side = sideChoice === "random" ? (Math.random() < 0.5 ? "white" : "black") : sideChoice;
     state.playSide = side;
     state.playStyle = styleChoice;
-    guardrailToggleEl.checked = useGuardrail;
+    state.clockBase = Number(clockSeconds);
+    state.clocks = { white: state.clockBase, black: state.clockBase };
     state.flipped = side === "black";
     state.initialFen = START_FEN;
     state.headers = side === "white"
-      ? { White: "You", Black: "Human GM", WhiteElo: "", BlackElo: "2600+", Result: "*" }
-      : { White: "Human GM", Black: "You", WhiteElo: "2600+", BlackElo: "", Result: "*" };
+      ? { White: "You", Black: "Grandmaster", WhiteElo: "", BlackElo: "", Result: "*" }
+      : { White: "Grandmaster", Black: "You", WhiteElo: "", BlackElo: "", Result: "*" };
     state.movesUci = [];
     state.movesSan = [];
     state.positions = [{ fen: START_FEN, grid: fenToGrid(START_FEN), lastMove: null }];
     state.ply = 0;
     state.reviewData = null;
-    reviewPanelEl.hidden = true;
     state.selectedSq = null;
     state.inCheck = false;
-    switchMode("play");
+    state.mode = "play";
+
+    syncModeUI();
     switchSubtab("moves");
     renderCoords();
     renderPieces(false);
     renderSquaresAndPlayers();
     renderMovesList();
+    startClock();
 
     if (side === "black") {
       requestEngineFirstMove();
     } else {
       analyzeCurrentPosition();
-      setStatus("Your move as White.");
+      setStatus("Good luck — your move as White.");
     }
   }
 
-  // --- Wire Events ---
-  $("tabPlay").addEventListener("click", () => { switchMode("play"); setStatus("Play mode active."); });
-  $("tabAnalyze").addEventListener("click", () => { switchMode("analyze"); analyzeCurrentPosition(); });
+  function switchToAnalysis() {
+    state.mode = "analyze";
+    state.gameEnded = false;
+    gameOverBannerEl.hidden = true;
+    syncModeUI();
+    renderMovesList();
+    analyzeCurrentPosition();
+  }
+
+  // --- Events ---
+  $("tabPlay").addEventListener("click", () => {
+    if (state.mode === "play") return;
+    newGameModal.showModal();
+  });
+  $("tabAnalyze").addEventListener("click", () => switchToAnalysis());
+  $("finishAnalyzeBtn").addEventListener("click", () => switchToAnalysis());
+  $("matchNewBtn").addEventListener("click", () => newGameModal.showModal());
   $("subtabMoves").addEventListener("click", () => switchSubtab("moves"));
   $("subtabImport").addEventListener("click", () => switchSubtab("import"));
 
@@ -1278,35 +1351,44 @@
   $("btnEnd").addEventListener("click", () => jumpToPly(state.movesUci.length));
   $("btnAutoplay").addEventListener("click", toggleAutoplay);
   $("btnUndo").addEventListener("click", undoMove);
+  $("btnResign").addEventListener("click", () => {
+    if (state.mode !== "play" || state.gameEnded) return;
+    const winner = state.playSide === "white" ? "Black" : "White";
+    showGameOver(`${winner} wins`, "You resigned.");
+    ChessAudio.playGameOver();
+  });
   $("btnFlip").addEventListener("click", () => {
     state.flipped = !state.flipped;
     renderCoords();
     renderPieces(false);
     renderSquaresAndPlayers();
-    if (state.lastAnalysis) {
-      renderArrows(state.lastAnalysis.top_moves || []);
+    renderClocks();
+    if (state.mode === "analyze" && state.lastAnalysis) {
+      renderArrows(state.lastAnalysis.top_moves || [], false);
       renderEvalBar(state.whiteScore, state.lastAnalysis.stockfish_cp, state.lastAnalysis.turn);
     }
   });
   $("btnCopyFen").addEventListener("click", () => {
     navigator.clipboard?.writeText(currentPos().fen).then(
-      () => setStatus("FEN copied to clipboard."),
-      () => setStatus("Copy failed — select FEN manually.")
+      () => setStatus("FEN copied."),
+      () => setStatus("Could not copy FEN.")
     );
   });
 
   $("toggleLinesBtn").addEventListener("click", (e) => {
     state.showArrows = !state.showArrows;
     e.currentTarget.setAttribute("aria-pressed", String(state.showArrows));
-    renderArrows(state.lastAnalysis?.top_moves || []);
+    renderArrows(state.lastAnalysis?.top_moves || [], state.showArrows);
   });
   guardrailToggleEl.addEventListener("change", () => analyzeCurrentPosition());
   $("loadFenBtn").addEventListener("click", () => loadFen(fenInputEl.value.trim() || START_FEN));
   $("reviewBtn").addEventListener("click", runGameReview);
-  $("bannerReviewBtn").addEventListener("click", () => { gameOverBannerEl.hidden = true; runGameReview(); });
+  $("bannerReviewBtn").addEventListener("click", () => {
+    switchToAnalysis();
+    runGameReview();
+  });
   $("bannerNewBtn").addEventListener("click", () => newGameModal.showModal());
 
-  // Sound & theme
   $("soundBtn").addEventListener("click", (e) => {
     state.soundMuted = !state.soundMuted;
     ChessAudio.setMuted(state.soundMuted);
@@ -1319,7 +1401,6 @@
     document.documentElement.dataset.boardTheme = e.target.value;
   });
 
-  // PGN import / drop / samples
   $("loadPgnBtn").addEventListener("click", () => importPgnText($("pgnTextarea").value));
   $("sampleCarlsenBtn").addEventListener("click", () => { $("pgnTextarea").value = SAMPLE_PGNS.carlsen; importPgnText(SAMPLE_PGNS.carlsen); });
   $("sampleKasparovBtn").addEventListener("click", () => { $("pgnTextarea").value = SAMPLE_PGNS.kasparov; importPgnText(SAMPLE_PGNS.kasparov); });
@@ -1340,57 +1421,55 @@
     if (file) file.text().then((txt) => { $("pgnTextarea").value = txt; importPgnText(txt); });
   });
 
-  // New game modal
+  // New game modal selections
   let chosenSide = "white";
+  let chosenClock = 600;
   let chosenStyle = "top1";
-  $("openNewGameBtn").addEventListener("click", () => {
-    $("modalGuardrail").checked = guardrailToggleEl.checked;
-    newGameModal.showModal();
-  });
+  const bindSegGroup = (groupId, attr, setter) => {
+    $(groupId).querySelectorAll(".seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setter(btn.dataset[attr]);
+        $(groupId).querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+  };
+  bindSegGroup("sideChoices", "side", (v) => { chosenSide = v; });
+  bindSegGroup("clockChoices", "clock", (v) => { chosenClock = Number(v); });
+  bindSegGroup("styleChoices", "style", (v) => { chosenStyle = v; });
+
+  $("openNewGameBtn").addEventListener("click", () => newGameModal.showModal());
   $("closeModalBtn").addEventListener("click", () => newGameModal.close());
-  $("sideChoices").querySelectorAll(".seg-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      chosenSide = btn.dataset.side;
-      $("sideChoices").querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-    });
-  });
-  $("styleChoices").querySelectorAll(".seg-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      chosenStyle = btn.dataset.style;
-      $("styleChoices").querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-    });
-  });
   $("startGameBtn").addEventListener("click", () => {
     newGameModal.close();
-    startNewPlayGame(chosenSide, chosenStyle, $("modalGuardrail").checked);
+    startNewPlayGame(chosenSide, chosenClock, chosenStyle);
   });
 
   // Keyboard shortcuts
   document.addEventListener("keydown", (e) => {
     const tag = document.activeElement?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (e.key.toLowerCase() === "f") { $("btnFlip").click(); return; }
+    if (state.mode === "play") return;
     if (e.key === "ArrowLeft") { e.preventDefault(); jumpToPly(state.ply - 1); }
     else if (e.key === "ArrowRight") { e.preventDefault(); jumpToPly(state.ply + 1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); jumpToPly(0); }
     else if (e.key === "ArrowDown") { e.preventDefault(); jumpToPly(state.movesUci.length); }
     else if (e.key === " ") { e.preventDefault(); toggleAutoplay(); }
-    else if (e.key.toLowerCase() === "f") { $("btnFlip").click(); }
   });
 
-  // Load model metadata badge
+  // Silently check optional safety-net capability (never display dev strings!)
   fetch("/api/info")
     .then((r) => (r.ok ? r.json() : null))
     .then((info) => {
       if (!info) return;
-      const c = info.config || {};
-      const attn = c.num_attn_layers ? ` + ${c.num_attn_layers} attn` : "";
-      const acc = info.metadata?.val_acc ? ` · ${(info.metadata.val_acc * 100).toFixed(1)}% GM Top-1 val` : "";
-      $("modelBadge").textContent = `${c.num_blocks || 12}×${c.channels || 128}${attn}${acc}`;
+      state.stockfishAvailable = Boolean(info.stockfish_available);
+      $("guardrailWrap").hidden = !state.stockfishAvailable;
     })
     .catch(() => {});
 
   // Boot
   initBoardGrid();
+  syncModeUI();
   renderCoords();
   renderPieces(false);
   renderSquaresAndPlayers();

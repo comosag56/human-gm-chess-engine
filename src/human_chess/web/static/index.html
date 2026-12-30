@@ -3,26 +3,34 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#131210" />
-  <title>Human GM Studio</title>
+  <meta name="theme-color" content="#0e0d0b" />
+  <title>Caïssa — Grandmaster Chess</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+  </div>
+
   <a href="#mainStudio" class="skip-link">Skip to board</a>
 
   <header class="topbar">
     <div class="brand">
-      <img src="/static/pieces/wK.svg" alt="" class="brand-mark" aria-hidden="true" />
-      <div class="brand-text">
-        <h1>Human GM Studio</h1>
-        <span id="modelBadge" class="model-meta">12×128 + Attention · 52.3% GM Top-1</span>
+      <div class="brand-crest" aria-hidden="true">
+        <img src="/static/pieces/wK.svg" alt="" />
+      </div>
+      <div class="brand-copy">
+        <h1>Caïssa</h1>
+        <span class="brand-sub">Grandmaster Chess</span>
       </div>
     </div>
 
-    <div class="mode-switch" role="tablist" aria-label="Workspace mode">
+    <div class="mode-switch" id="modeSwitch" role="tablist" aria-label="Workspace mode">
+      <span class="mode-pill" id="modePill" aria-hidden="true"></span>
       <button type="button" role="tab" id="tabPlay" class="mode-btn" aria-selected="false">Play</button>
       <button type="button" role="tab" id="tabAnalyze" class="mode-btn active" aria-selected="true">Analyze</button>
     </div>
@@ -31,7 +39,7 @@
       <label class="theme-select-wrap" aria-label="Board theme">
         <select id="themeSelect" title="Board theme">
           <option value="walnut">Walnut</option>
-          <option value="green">Tournament</option>
+          <option value="green">Emerald</option>
           <option value="slate">Slate</option>
         </select>
       </label>
@@ -47,55 +55,84 @@
   </header>
 
   <main id="mainStudio" class="studio">
-    <!-- Left Column: Eval Bar + Interactive Board + Transport -->
-    <section class="board-stage" aria-label="Chessboard workspace">
+    <!-- Left Stage: Eval Bar (Analyze only) + Board + Player Strips + Controls -->
+    <section class="board-stage" aria-label="Chessboard">
       <div class="player-strip" id="topPlayer">
         <div class="player-identity">
-          <span class="side-dot" id="topSideDot" aria-hidden="true"></span>
-          <span id="topPlayerName" class="player-name">Black</span>
-          <span id="topPlayerElo" class="player-elo"></span>
+          <span class="avatar-badge" id="topAvatar" aria-hidden="true"></span>
+          <div class="player-meta">
+            <div class="player-name-row">
+              <span id="topPlayerName" class="player-name">Black</span>
+              <span id="topPlayerElo" class="player-elo"></span>
+              <span id="topThinking" class="thinking-pill" hidden>
+                <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+              </span>
+            </div>
+            <div class="captures-row" id="topCaptures" aria-label="Captured pieces"></div>
+          </div>
         </div>
-        <div class="captures-row" id="topCaptures" aria-label="Captured pieces"></div>
+        <div class="clock-chip" id="topClock" hidden>10:00</div>
       </div>
 
-      <div class="board-row">
-        <!-- Live Vertical Eval Bar -->
+      <div class="board-row" id="boardRow">
+        <!-- Vertical Evaluation Bar (hidden during live Play mode) -->
         <div class="eval-bar" id="evalBar" role="img" aria-label="Position evaluation bar: 50% White">
-          <div class="eval-fill-white" id="evalFillWhite"></div>
+          <div class="eval-fill-white" id="evalFillWhite">
+            <span class="eval-edge-glow" aria-hidden="true"></span>
+          </div>
           <span class="eval-score eval-score-top" id="evalScoreTop"></span>
           <span class="eval-score eval-score-bottom" id="evalScoreBottom">50%</span>
         </div>
 
-        <!-- Board Frame with Coordinates, Pieces & Tapered SVG Arrows -->
-        <div class="board-frame" id="boardFrame">
-          <div class="board-squares" id="boardSquares" aria-hidden="true"></div>
-          <div class="board-coords" id="boardCoords" aria-hidden="true"></div>
-          <div class="pieces-layer" id="piecesLayer" role="grid" aria-label="Interactive chessboard"></div>
-          <svg class="arrows-layer" id="arrowsLayer" viewBox="0 0 800 800" aria-hidden="true"></svg>
-          <div class="game-over-banner" id="gameOverBanner" hidden>
-            <strong id="gameOverTitle">Game over</strong>
-            <div class="banner-actions">
-              <button type="button" id="bannerReviewBtn" class="secondary-btn">Review game</button>
-              <button type="button" id="bannerNewBtn" class="primary-btn">Play again</button>
+        <!-- Luxury Bezel Board -->
+        <div class="board-bezel">
+          <div class="board-frame" id="boardFrame">
+            <div class="board-squares" id="boardSquares" aria-hidden="true"></div>
+            <div class="fx-layer" id="fxLayer" aria-hidden="true"></div>
+            <div class="board-coords" id="boardCoords" aria-hidden="true"></div>
+            <div class="pieces-layer" id="piecesLayer" role="grid" aria-label="Interactive chessboard"></div>
+            <svg class="arrows-layer" id="arrowsLayer" viewBox="0 0 800 800" aria-hidden="true"></svg>
+
+            <div class="game-over-banner" id="gameOverBanner" hidden>
+              <div class="banner-card">
+                <div class="banner-crest" aria-hidden="true">
+                  <img src="/static/pieces/wK.svg" alt="" />
+                </div>
+                <strong id="gameOverTitle">Game over</strong>
+                <p id="gameOverSub" class="banner-sub"></p>
+                <div class="banner-actions">
+                  <button type="button" id="bannerReviewBtn" class="secondary-btn">Analyze game</button>
+                  <button type="button" id="bannerNewBtn" class="primary-btn">Play again</button>
+                </div>
+              </div>
             </div>
-          </div>
-          <div class="promo-overlay" id="promoOverlay" hidden>
-            <div class="promo-picker" id="promoPicker" role="dialog" aria-label="Choose promotion piece"></div>
+
+            <div class="promo-overlay" id="promoOverlay" hidden>
+              <div class="promo-picker" id="promoPicker" role="dialog" aria-label="Choose promotion piece"></div>
+            </div>
           </div>
         </div>
       </div>
 
       <div class="player-strip" id="bottomPlayer">
         <div class="player-identity">
-          <span class="side-dot side-white" id="bottomSideDot" aria-hidden="true"></span>
-          <span id="bottomPlayerName" class="player-name">White</span>
-          <span id="bottomPlayerElo" class="player-elo"></span>
+          <span class="avatar-badge avatar-white" id="bottomAvatar" aria-hidden="true"></span>
+          <div class="player-meta">
+            <div class="player-name-row">
+              <span id="bottomPlayerName" class="player-name">White</span>
+              <span id="bottomPlayerElo" class="player-elo"></span>
+              <span id="bottomThinking" class="thinking-pill" hidden>
+                <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+              </span>
+            </div>
+            <div class="captures-row" id="bottomCaptures" aria-label="Captured pieces"></div>
+          </div>
         </div>
-        <div class="captures-row" id="bottomCaptures" aria-label="Captured pieces"></div>
+        <div class="clock-chip" id="bottomClock" hidden>10:00</div>
       </div>
 
-      <div class="transport-bar" aria-label="Board controls">
-        <div class="nav-group">
+      <div class="transport-bar" id="transportBar" aria-label="Board controls">
+        <div class="nav-group" id="navGroup">
           <button type="button" class="icon-btn" id="btnStart" aria-label="First move" title="First move (Up arrow)">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
           </button>
@@ -114,62 +151,79 @@
         </div>
 
         <div class="util-group">
-          <button type="button" class="tool-btn" id="btnUndo" title="Undo last move">Undo</button>
+          <button type="button" class="tool-btn" id="btnUndo" title="Take back move">Undo</button>
+          <button type="button" class="tool-btn" id="btnResign" hidden>Resign</button>
           <button type="button" class="tool-btn" id="btnFlip" title="Flip board (F)">Flip</button>
-          <button type="button" class="tool-btn" id="btnCopyFen" title="Copy current FEN">Copy FEN</button>
+          <button type="button" class="tool-btn" id="btnCopyFen" title="Copy FEN">Copy FEN</button>
         </div>
       </div>
 
       <div id="statusToast" class="status-line" aria-live="polite"></div>
     </section>
 
-    <!-- Right Rail: 3 GM Lines + Eval Graph + Moves / PGN Import -->
+    <!-- Right Rail: Live Match Card (Play) OR Analysis Suite (Analyze) -->
     <aside class="side-rail">
-      <!-- Top 3 Candidate Lines -->
-      <section class="panel" aria-label="Top 3 Grandmaster lines">
+      <!-- Live Match Status (shown ONLY in Play mode — zero spoilers/hints!) -->
+      <section class="panel match-panel" id="matchPanel" hidden aria-label="Live match status">
+        <div class="match-hero">
+          <div class="turn-indicator" id="turnIndicator">
+            <span class="turn-dot" id="turnDot" aria-hidden="true"></span>
+            <span id="turnLabel">Your turn</span>
+          </div>
+          <span class="match-mode-tag" id="matchStyleTag">Grandmaster</span>
+        </div>
+        <p class="match-hint">Hints and evaluations are hidden during play so you can test yourself fairly. Finish the game to unlock full analysis.</p>
+        <div class="match-quick-actions">
+          <button type="button" id="finishAnalyzeBtn" class="secondary-btn">Switch to analysis</button>
+          <button type="button" id="matchNewBtn" class="primary-btn">New game</button>
+        </div>
+      </section>
+
+      <!-- Top 3 Candidate Lines (shown ONLY in Analyze mode!) -->
+      <section class="panel analysis-panel" id="analysisPanel" aria-label="Top 3 candidate lines">
         <div class="panel-head">
-          <h2>Top 3 GM moves</h2>
+          <h2>Top 3 moves</h2>
           <div class="inline-controls">
-            <label class="switch-label" title="Toggle Stockfish blunder veto (>2.0 pawns)">
+            <label class="switch-label" id="guardrailWrap" hidden title="Prevent major tactical blunders">
               <input type="checkbox" id="guardrailToggle" />
-              <span>Guardrail</span>
+              <span>Safety net</span>
             </label>
             <button type="button" class="ghost-btn" id="toggleLinesBtn" aria-pressed="true" title="Show or hide arrows">Arrows</button>
           </div>
         </div>
 
         <div id="linesContainer" class="lines-list">
-          <p class="empty-hint">Loading position analysis…</p>
+          <p class="empty-hint">Analyzing position…</p>
         </div>
 
-        <div id="sfStrip" class="sf-strip"></div>
+        <div id="sfStrip" class="sf-strip" hidden></div>
       </section>
 
-      <!-- Game Review Eval Graph (shown after Review or while inspecting) -->
-      <section class="panel" id="reviewPanel" hidden aria-label="Game evaluation graph">
+      <!-- Game Review Eval Graph (Analyze mode, shown after Review) -->
+      <section class="panel" id="reviewPanel" hidden aria-label="Game evaluation curve">
         <div class="panel-head">
           <h2>Game review</h2>
           <div class="match-pills" id="reviewSummary"></div>
         </div>
         <div class="graph-wrap">
-          <svg id="evalGraph" viewBox="0 0 400 96" preserveAspectRatio="none" role="img" aria-label="Winning chances across the game"></svg>
+          <svg id="evalGraph" viewBox="0 0 400 96" preserveAspectRatio="none" role="img" aria-label="Evaluation across the game"></svg>
         </div>
       </section>
 
-      <!-- Tabbed Lower Panel: Move List / Import PGN & FEN -->
+      <!-- Moves / Import PGN Panel -->
       <section class="panel panel-grow">
         <div class="subtabs" role="tablist" aria-label="Game panel">
           <button type="button" role="tab" class="subtab active" id="subtabMoves" aria-selected="true">Moves</button>
-          <button type="button" role="tab" class="subtab" id="subtabImport" aria-selected="false">Paste / Upload PGN</button>
+          <button type="button" role="tab" class="subtab" id="subtabImport" aria-selected="false">Import PGN</button>
           <button type="button" class="ghost-btn push-right" id="reviewBtn" disabled>Review game</button>
         </div>
 
         <!-- Moves Tab -->
         <div id="paneMoves" class="tab-pane">
           <div class="moves-scroll" id="movesList">
-            <p class="empty-hint">Make a move or import a PGN to see the move list.</p>
+            <p class="empty-hint">Make a move or import a PGN to track the game.</p>
           </div>
-          <div class="fen-quick">
+          <div class="fen-quick" id="fenQuickBar">
             <input type="text" id="fenInput" name="fen" autocomplete="off" spellcheck="false" aria-label="FEN string" placeholder="Paste FEN…" />
             <button type="button" id="loadFenBtn" class="secondary-btn">Load</button>
           </div>
@@ -179,14 +233,14 @@
         <div id="paneImport" class="tab-pane" hidden>
           <div class="dropzone" id="pgnDropzone">
             <input type="file" id="pgnFileInput" accept=".pgn,.txt" hidden />
-            <p>Drop a <strong>.pgn</strong> file here or <button type="button" class="link-btn" id="browsePgnBtn">choose a file</button></p>
+            <p>Drop a <strong>.pgn</strong> file here or <button type="button" class="link-btn" id="browsePgnBtn">browse</button></p>
           </div>
 
-          <textarea id="pgnTextarea" name="pgn" rows="5" spellcheck="false" aria-label="Paste PGN" placeholder="Paste PGN moves here… e.g. 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"></textarea>
+          <textarea id="pgnTextarea" name="pgn" rows="5" spellcheck="false" aria-label="Paste PGN" placeholder="Paste PGN here… e.g. 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"></textarea>
 
           <div class="import-actions">
             <button type="button" id="loadPgnBtn" class="primary-btn">Load PGN</button>
-            <button type="button" id="sampleCarlsenBtn" class="secondary-btn">Carlsen–Nepo G6</button>
+            <button type="button" id="sampleCarlsenBtn" class="secondary-btn">Carlsen–Nepo</button>
             <button type="button" id="sampleKasparovBtn" class="secondary-btn">Kasparov–Topalov</button>
           </div>
 
@@ -196,11 +250,11 @@
     </aside>
   </main>
 
-  <!-- New Game Dialog -->
+  <!-- New Game Modal -->
   <dialog id="newGameModal" class="modal" aria-labelledby="newGameTitle">
     <form method="dialog" class="modal-card" id="newGameForm">
       <div class="modal-head">
-        <h2 id="newGameTitle">Play against Human GM</h2>
+        <h2 id="newGameTitle">Start a match</h2>
         <button type="button" class="icon-btn" id="closeModalBtn" aria-label="Close dialog">×</button>
       </div>
 
@@ -214,20 +268,24 @@
       </fieldset>
 
       <fieldset class="choice-group">
-        <legend>Move style</legend>
-        <div class="segmented" id="styleChoices">
-          <button type="button" data-style="top1" class="seg-btn active">Strongest GM #1</button>
-          <button type="button" data-style="weighted" class="seg-btn">Natural variety</button>
+        <legend>Time control</legend>
+        <div class="segmented" id="clockChoices">
+          <button type="button" data-clock="0" class="seg-btn">Untimed</button>
+          <button type="button" data-clock="300" class="seg-btn">5 min</button>
+          <button type="button" data-clock="600" class="seg-btn active">10 min</button>
         </div>
       </fieldset>
 
-      <label class="modal-check">
-        <input type="checkbox" id="modalGuardrail" />
-        <span>Enable Stockfish blunder guardrail (&gt;2.0 pawns)</span>
-      </label>
+      <fieldset class="choice-group">
+        <legend>Opponent style</legend>
+        <div class="segmented" id="styleChoices">
+          <button type="button" data-style="top1" class="seg-btn active">Classical</button>
+          <button type="button" data-style="weighted" class="seg-btn">Varied</button>
+        </div>
+      </fieldset>
 
       <div class="modal-foot">
-        <button type="button" id="startGameBtn" class="primary-btn wide">Start game</button>
+        <button type="button" id="startGameBtn" class="primary-btn wide">Play now</button>
       </div>
     </form>
   </dialog>
