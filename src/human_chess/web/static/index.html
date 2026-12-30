@@ -152,7 +152,6 @@
 
         <div class="util-group">
           <button type="button" class="tool-btn" id="btnUndo" title="Take back move">Undo</button>
-          <button type="button" class="tool-btn" id="btnResign" hidden>Resign</button>
           <button type="button" class="tool-btn" id="btnFlip" title="Flip board (F)">Flip</button>
           <button type="button" class="tool-btn" id="btnCopyFen" title="Copy FEN">Copy FEN</button>
         </div>
@@ -173,6 +172,9 @@
           <span class="match-mode-tag" id="matchStyleTag">Grandmaster AI</span>
         </div>
         <p class="match-hint">Live match against Grandmaster AI. Analysis unlocks automatically when the game ends.</p>
+        <div class="match-actions-row">
+          <button type="button" id="btnResign" class="resign-btn">Resign</button>
+        </div>
       </section>
 
       <!-- Top 3 Candidate Lines (shown ONLY in Analyze mode!) -->

@@ -365,6 +365,7 @@
   }
 
   function showGameOver(title, subtitle) {
+    resetResignBtn();
     state.gameEnded = true;
     stopClock();
     gameOverTitleEl.textContent = title;
@@ -1290,6 +1291,7 @@
   }
 
   function startNewPlayGame(sideChoice, clockSeconds, styleChoice) {
+    resetResignBtn();
     stopAutoplay();
     gameOverBannerEl.hidden = true;
     state.gameEnded = false;
@@ -1352,8 +1354,24 @@
   $("btnEnd").addEventListener("click", () => jumpToPly(state.movesUci.length));
   $("btnAutoplay").addEventListener("click", toggleAutoplay);
   $("btnUndo").addEventListener("click", undoMove);
+  let resignConfirmTimer = null;
+  const resetResignBtn = () => {
+    if (resignConfirmTimer) { clearTimeout(resignConfirmTimer); resignConfirmTimer = null; }
+    const btn = $("btnResign");
+    btn.classList.remove("confirming");
+    btn.textContent = "Resign";
+  };
+
   $("btnResign").addEventListener("click", () => {
     if (state.mode !== "play" || state.gameEnded) return;
+    const btn = $("btnResign");
+    if (!btn.classList.contains("confirming")) {
+      btn.classList.add("confirming");
+      btn.textContent = "Confirm resign?";
+      resignConfirmTimer = setTimeout(resetResignBtn, 3200);
+      return;
+    }
+    resetResignBtn();
     const winner = state.playSide === "white" ? "Black" : "White";
     showGameOver(`${winner} wins`, "You resigned.");
     ChessAudio.playGameOver();
